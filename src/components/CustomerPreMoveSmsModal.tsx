@@ -278,7 +278,7 @@ export default function CustomerPreMoveSmsModal({
 
     if (templateKey === 'LABELING_GUIDE') {
       const parts: string[] = [
-        `[MEMAN 이사 물품 처리구분 사전표기 안내]`,
+        `[이사브로스 물품 처리구분 사전표기 안내]`,
         `안녕하세요, ${cust}!`,
         `다가오는 ${moveDateStr} (${movingType}) 작업이 신속하고 정확하게 진행될 수 있도록 물품별 [처리구분 사전표기 가이드]를 안내드립니다.`,
         ``,
@@ -324,8 +324,8 @@ export default function CustomerPreMoveSmsModal({
 
     if (templateKey === 'CONTRACT_PREP') {
       const parts: string[] = [
-        `[MEMAN 이사 계약 확정 및 사전 준비 체크리스트]`,
-        `안녕하세요, ${cust}! 저희 MEMAN 이사를 믿고 맡겨주셔서 진심으로 감사드립니다.`,
+        `[이사브로스 계약 확정 및 사전 준비 체크리스트]`,
+        `안녕하세요, ${cust}! 저희 이사브로스를 믿고 맡겨주셔서 진심으로 감사드립니다.`,
         `고객님의 소중한 이사일(${moveDateStr}) 전까지 미리 챙기시면 좋은 사전 준비 가이드를 보내드립니다.`,
         ``,
         `■ [이사 예약 정보]`,
@@ -349,7 +349,7 @@ export default function CustomerPreMoveSmsModal({
 
     // 기본값: INTEGRATED (통합 당부사항 + 처리구분 사전표기 가이드)
     const parts: string[] = [
-      `[MEMAN 이사 전 고객 당부사항 및 사전표기 안내]`,
+      `[이사브로스 전 고객 당부사항 및 사전표기 안내]`,
       `안녕하세요, ${cust}!`,
       `${moveDateStr} (${movingType}) 일정을 앞두고 원활하고 안전한 이사를 위한 사전 당부사항과 물품 표기 가이드를 안내드립니다.`,
     ];

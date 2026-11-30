@@ -1,5 +1,5 @@
 // 고객 회신 문자 문구 (관리자 미리보기와 실제 발송이 동일한 함수를 사용)
-export const BRAND = '톡톡용달이사'
+export const BRAND = '이사브로스'
 
 export function buildReplySms(p: {
   id: string

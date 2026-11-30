@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.meman.moveman',
-  appName: 'MEMAN 이사견적',
+  appName: '이사브로스',
   webDir: 'public',
   server: {
     url: 'https://move-man.onrender.com',

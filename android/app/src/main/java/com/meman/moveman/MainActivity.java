@@ -110,7 +110,7 @@ public class MainActivity extends BridgeActivity {
                 "(function() {" +
                 "  if (window.AndroidPrinter && !window._nativePrintOverridden) {" +
                 "    window._nativePrintOverridden = true;" +
-                "    window.print = function() { window.AndroidPrinter.print('MEMAN_인쇄_' + Date.now()); };" +
+                "    window.print = function() { window.AndroidPrinter.print('이사브로스_인쇄_' + Date.now()); };" +
                 "  }" +
                 "})();",
                 null
@@ -134,7 +134,7 @@ public class MainActivity extends BridgeActivity {
                 public void run() {
                     PrintManager printManager = (PrintManager) context.getSystemService(Context.PRINT_SERVICE);
                     if (printManager != null) {
-                        String name = (jobName != null && !jobName.isEmpty()) ? jobName : "MEMAN_문서";
+                        String name = (jobName != null && !jobName.isEmpty()) ? jobName : "이사브로스_문서";
                         PrintDocumentAdapter printAdapter = webView.createPrintDocumentAdapter(name);
                         printManager.print(name, printAdapter, new PrintAttributes.Builder().build());
                     }

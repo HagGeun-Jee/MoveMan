@@ -4,8 +4,8 @@ export default function SmallMoveLanding() {
   return (
     <div className="space-y-6 pt-6">
       <div className="text-center space-y-3">
-        <div className="text-5xl">🚚</div>
-        <p className="text-sm font-black text-blue-700">톡톡용달이사</p>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/logo-full.jpg" alt="이사브로스" className="h-28 w-auto object-contain mx-auto" />
         <h1 className="text-2xl font-black leading-tight">
           원룸·투룸 이사
           <br />

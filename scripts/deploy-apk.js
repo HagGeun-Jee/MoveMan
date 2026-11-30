@@ -11,7 +11,7 @@ const targetApkDownloads = path.join(rootDir, 'public', 'downloads', 'moveman.ap
 const appReleasePath = path.join(rootDir, 'src', 'lib', 'appRelease.ts');
 
 console.log('====================================================');
-console.log('🚀 MOVEMAN 안드로이드 APK 자동 컴파일 & Render 배포');
+console.log('🚀 이사브로스 안드로이드 APK 자동 컴파일 & Render 배포');
 console.log('====================================================\n');
 
 // 1. 버전 번호 자동 계산

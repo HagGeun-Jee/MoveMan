@@ -246,7 +246,7 @@ export default async function SmallMoveDetail({ params }: { params: Promise<{ id
         {/* 상단 타이틀 & 발행 정보 */}
         <div className="flex items-end justify-between border-b-2 border-gray-900 pb-3 mb-4">
           <div>
-            <p className="text-[9pt] font-bold text-blue-700 tracking-wider">톡톡용달이사 · 소형이사</p>
+            <p className="text-[9pt] font-bold text-blue-700 tracking-wider">이사브로스 · 소형이사</p>
             <h1 className="text-[20pt] font-black tracking-tight">소 형 이 사 견 적 서</h1>
           </div>
           <div className="text-right text-[9.5pt] space-y-0.5">
@@ -380,7 +380,7 @@ export default async function SmallMoveDetail({ params }: { params: Promise<{ id
           )}
 
           <p className="text-[8.5pt] text-gray-600 text-center border-t border-gray-300 pt-2 mt-4">
-            톡톡용달이사 · 본 견적서는 접수 내용 및 사진 확인 기준이며, 현장 작업환경·물품 변동 시 추가 비용이 발생할 수 있습니다.
+            이사브로스 · 본 견적서는 접수 내용 및 사진 확인 기준이며, 현장 작업환경·물품 변동 시 추가 비용이 발생할 수 있습니다.
           </p>
         </div>
       </div>

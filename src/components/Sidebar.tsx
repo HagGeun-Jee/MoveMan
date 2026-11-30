@@ -181,7 +181,8 @@ export function Sidebar({
           
           <div className="flex items-center gap-1.5 sm:gap-2">
             <Link href="/" className="flex items-center gap-1 sm:gap-1.5" title="메인 대시보드로 이동">
-              <img src="/image.png" alt="톡톡용달이사" className="h-6 sm:h-7 object-contain" />
+              <img src="/logo-symbol.jpg" alt="이사브로스" className="h-7 sm:h-8 w-auto rounded-md object-contain" />
+              <span className="text-sm sm:text-base font-black text-blue-800 tracking-tight">이사브로스</span>
             </Link>
             {installedAppVersion ? (
               isUpToDate ? (
@@ -244,7 +245,7 @@ export function Sidebar({
                 <img src="/image.png" alt="Logo" className="h-8 object-contain" />
                 <div>
                   <div className="flex items-center gap-1.5">
-                    <p className="text-xs font-bold text-gray-800">톡톡용달이사</p>
+                    <p className="text-xs font-bold text-gray-800">이사브로스</p>
                     <span className={`text-[10px] font-mono font-bold px-1.5 py-0.2 rounded ${
                       installedAppVersion 
                         ? (isUpToDate 

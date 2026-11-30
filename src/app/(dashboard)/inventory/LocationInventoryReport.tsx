@@ -149,7 +149,7 @@ export function LocationInventoryReport({
     if (typeof window !== 'undefined') {
       const win = window as any
       if (win.AndroidPrinter && typeof win.AndroidPrinter.print === 'function') {
-        win.AndroidPrinter.print(`MEMAN_자재현황_${selectedLocation?.name || '거점'}`)
+        win.AndroidPrinter.print(`이사브로스_자재현황_${selectedLocation?.name || '거점'}`)
         return
       }
     }

@@ -7,7 +7,7 @@ export function PrintButton({ className }: { className?: string }) {
     if (typeof window !== 'undefined') {
       const win = window as any
       if (win.AndroidPrinter && typeof win.AndroidPrinter.print === 'function') {
-        win.AndroidPrinter.print('MEMAN_견적서')
+        win.AndroidPrinter.print('이사브로스_견적서')
       } else {
         window.print()
       }
