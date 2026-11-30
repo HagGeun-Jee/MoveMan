@@ -242,7 +242,7 @@ export function Sidebar({
             {/* 드로어 상단 */}
             <div className="p-4 border-b border-gray-100 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <img src="/image.png" alt="Logo" className="h-8 object-contain" />
+                <img src="/logo-symbol.jpg" alt="이사브로스" className="h-9 w-auto rounded-lg object-contain" />
                 <div>
                   <div className="flex items-center gap-1.5">
                     <p className="text-xs font-bold text-gray-800">이사브로스</p>
@@ -433,7 +433,7 @@ export function Sidebar({
         <div className={`p-4 border-b flex flex-col justify-center h-24 ${collapsed ? 'items-center px-2' : ''}`}>
           {collapsed ? (
             <div className="flex flex-col items-center">
-              <img src="/image.png" alt="Logo" className="w-8 h-8 object-contain" />
+              <img src="/logo-symbol.jpg" alt="이사브로스" className="w-9 h-9 rounded-lg object-contain" />
               <span className="text-[9px] font-mono font-bold text-blue-600 mt-1">
                 {APP_RELEASE_INFO.version}
               </span>
@@ -441,7 +441,8 @@ export function Sidebar({
           ) : (
             <div className="flex flex-col items-center w-full">
               <div className="flex items-center gap-2">
-                <img src="/image.png" alt="Logo" className="h-9 object-contain" />
+                <img src="/logo-symbol.jpg" alt="이사브로스" className="h-10 w-auto rounded-lg object-contain" />
+                <span className="text-base font-black text-blue-800 tracking-tight">이사브로스</span>
                 <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md ${
                   installedAppVersion 
                     ? (isUpToDate 
