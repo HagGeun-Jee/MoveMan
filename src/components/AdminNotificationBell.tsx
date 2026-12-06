@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Bell, BellRing, CheckCheck, ExternalLink, X } from 'lucide-react'
+import { Bell, BellRing, CheckCheck, ExternalLink, Volume2, VolumeX, X } from 'lucide-react'
 
 interface NotifItem {
   id: string
@@ -13,6 +13,101 @@ interface NotifItem {
   requestId: string
   createdAt: string
   read: boolean
+}
+
+const SOUND_PREF_KEY = 'meman_notify_sound_enabled'
+const VOICE_PREF_KEY = 'meman_notify_voice_enabled'
+
+let sharedAudioCtx: AudioContext | null = null
+
+function getAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null
+  const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  if (!Ctx) return null
+  if (!sharedAudioCtx) {
+    sharedAudioCtx = new Ctx()
+  }
+  if (sharedAudioCtx.state === 'suspended') {
+    sharedAudioCtx.resume().catch(() => {})
+  }
+  return sharedAudioCtx
+}
+
+function playNotificationChime() {
+  try {
+    const ctx = getAudioContext()
+    if (!ctx) return
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {})
+    }
+    const now = ctx.currentTime
+    // 경쾌한 3음 차임벨 (도-미-솔)
+    const notes = [
+      { freq: 1046.5, start: 0, dur: 0.16 },
+      { freq: 1318.5, start: 0.12, dur: 0.18 },
+      { freq: 1568.0, start: 0.24, dur: 0.35 },
+    ]
+    for (const n of notes) {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(n.freq, now + n.start)
+
+      gain.gain.setValueAtTime(0.001, now + n.start)
+      gain.gain.exponentialRampToValueAtTime(0.22, now + n.start + 0.02)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + n.start + n.dur)
+
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(now + n.start)
+      osc.stop(now + n.start + n.dur + 0.02)
+    }
+  } catch {
+    // 오디오 컨텍스트 제한 환경에서는 조용히 무시
+  }
+}
+
+function buildVoiceText(item: Pick<NotifItem, 'category' | 'title'>): string {
+  const nameMatch = item.title.match(/\]\s*(.+)$/)
+  const customer = nameMatch?.[1]?.trim() || ''
+  const who = customer ? ` ${customer}.` : ''
+  if (item.category === 'VISIT_HOME') {
+    return `가정이사 방문견적 요청이 들어왔습니다.${who}`
+  }
+  if (item.category === 'VISIT_OFFICE') {
+    return `사무실이사 방문견적 요청이 들어왔습니다.${who}`
+  }
+  return `소형이사 견적 요청이 들어왔습니다.${who}`
+}
+
+function speakNotificationVoice(text: string) {
+  try {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
+    const synth = window.speechSynthesis
+    synth.cancel()
+    const utter = new SpeechSynthesisUtterance(text)
+    utter.lang = 'ko-KR'
+    utter.rate = 1.0
+    utter.pitch = 1.0
+    utter.volume = 1.0
+    const voices = synth.getVoices()
+    const koVoice = voices.find((v) => v.lang.toLowerCase().startsWith('ko'))
+    if (koVoice) utter.voice = koVoice
+    synth.speak(utter)
+  } catch {
+    // TTS 미지원 환경에서는 조용히 무시
+  }
+}
+
+function playAlertWithVoice(voiceText?: string, withSound = true, withVoice = true) {
+  if (withSound) {
+    playNotificationChime()
+  }
+  if (withVoice && voiceText) {
+    setTimeout(() => {
+      speakNotificationVoice(voiceText)
+    }, withSound ? 450 : 0)
+  }
 }
 
 function urlBase64ToUint8Array(base64String: string) {
@@ -58,10 +153,42 @@ export function AdminNotificationBell({
   const [pushSubscribed, setPushSubscribed] = useState(false)
   const [pushBusy, setPushBusy] = useState(false)
   const [pushMsg, setPushMsg] = useState('')
+  const [soundEnabled, setSoundEnabled] = useState(true)
+  const [voiceEnabled, setVoiceEnabled] = useState(true)
   const [toast, setToast] = useState<NotifItem | null>(null)
   const lastSeenIdRef = useRef<string | null>(null)
   const initializedRef = useRef(false)
   const panelRef = useRef<HTMLDivElement>(null)
+  const soundEnabledRef = useRef(true)
+  const voiceEnabledRef = useRef(true)
+
+  useEffect(() => {
+    try {
+      const savedSound = localStorage.getItem(SOUND_PREF_KEY)
+      const sEnabled = savedSound === null ? true : savedSound === '1'
+      setSoundEnabled(sEnabled)
+      soundEnabledRef.current = sEnabled
+
+      const savedVoice = localStorage.getItem(VOICE_PREF_KEY)
+      const vEnabled = savedVoice === null ? true : savedVoice === '1'
+      setVoiceEnabled(vEnabled)
+      voiceEnabledRef.current = vEnabled
+    } catch {}
+  }, [])
+
+  // 브라우저 자동재생 정책 해제: 첫 사용자 제스처 시 AudioContext 미리 활성화
+  useEffect(() => {
+    if (!enableToast || typeof window === 'undefined') return
+    const unlock = () => {
+      getAudioContext()
+    }
+    window.addEventListener('pointerdown', unlock, { once: true, passive: true })
+    window.addEventListener('keydown', unlock, { once: true, passive: true })
+    return () => {
+      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('keydown', unlock)
+    }
+  }, [enableToast])
 
   const fetchNotifications = useCallback(async () => {
     try {
@@ -85,9 +212,14 @@ export function AdminNotificationBell({
         lastSeenIdRef.current = latest.id
         if (enableToast && !latest.read) {
           setToast(latest)
+          playAlertWithVoice(
+            buildVoiceText(latest),
+            soundEnabledRef.current,
+            voiceEnabledRef.current,
+          )
           setTimeout(() => {
             setToast((cur) => (cur?.id === latest.id ? null : cur))
-          }, 8000)
+          }, 12000)
         }
       }
     } catch {
@@ -274,6 +406,65 @@ export function AdminNotificationBell({
                   <X size={16} />
                 </button>
               </div>
+            </div>
+
+            {/* 알림음 · 음성 안내 설정 바 */}
+            <div className="px-4 py-2 bg-slate-50 border-b border-gray-100 flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !soundEnabled
+                    setSoundEnabled(next)
+                    soundEnabledRef.current = next
+                    try {
+                      localStorage.setItem(SOUND_PREF_KEY, next ? '1' : '0')
+                    } catch {}
+                    if (next) playNotificationChime()
+                  }}
+                  className="flex items-center gap-1 text-[11px] font-bold text-gray-700 hover:text-blue-700"
+                >
+                  {soundEnabled ? (
+                    <>
+                      <Volume2 size={14} className="text-blue-600" />
+                      <span>알림음</span>
+                    </>
+                  ) : (
+                    <>
+                      <VolumeX size={14} className="text-gray-400" />
+                      <span className="text-gray-400">알림음 끔</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !voiceEnabled
+                    setVoiceEnabled(next)
+                    voiceEnabledRef.current = next
+                    try {
+                      localStorage.setItem(VOICE_PREF_KEY, next ? '1' : '0')
+                    } catch {}
+                    if (next) speakNotificationVoice('음성 안내가 켜졌습니다.')
+                  }}
+                  className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
+                    voiceEnabled
+                      ? 'bg-blue-50 text-blue-700 border-blue-200'
+                      : 'bg-gray-100 text-gray-400 border-gray-200'
+                  }`}
+                >
+                  {voiceEnabled ? '음성안내 ON' : '음성안내 OFF'}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  playAlertWithVoice('견적 요청이 들어왔습니다.', true, true)
+                }
+                className="px-2 py-0.5 rounded border border-gray-300 bg-white hover:bg-gray-50 text-[10px] font-bold text-gray-700"
+              >
+                음성 테스트
+              </button>
             </div>
 
             {/* Web Push 구독 토글 바 */}

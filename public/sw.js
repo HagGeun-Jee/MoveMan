@@ -22,6 +22,9 @@ self.addEventListener('push', (event) => {
       badge: '/icon.png',
       tag: payload.tag,
       renotify: true,
+      requireInteraction: true,
+      silent: false,
+      vibrate: [300, 120, 300, 120, 300],
       data: { url: payload.url || '/' },
     }),
   )
