@@ -17,6 +17,14 @@ interface NotifItem {
 
 const SOUND_PREF_KEY = 'meman_notify_sound_enabled'
 const VOICE_PREF_KEY = 'meman_notify_voice_enabled'
+const REMIND_PREF_KEY = 'meman_notify_remind_minutes'
+const REMIND_OPTIONS = [
+  { value: 0, label: '재알림 끄기' },
+  { value: 1, label: '1분마다' },
+  { value: 3, label: '3분마다' },
+  { value: 5, label: '5분마다' },
+  { value: 10, label: '10분마다' },
+]
 
 let sharedAudioCtx: AudioContext | null = null
 
@@ -181,12 +189,16 @@ export function AdminNotificationBell({
   const [pushMsg, setPushMsg] = useState('')
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [voiceEnabled, setVoiceEnabled] = useState(true)
+  const [remindMinutes, setRemindMinutes] = useState(3)
   const [toast, setToast] = useState<NotifItem | null>(null)
   const lastSeenIdRef = useRef<string | null>(null)
   const initializedRef = useRef(false)
   const panelRef = useRef<HTMLDivElement>(null)
   const soundEnabledRef = useRef(true)
   const voiceEnabledRef = useRef(true)
+  const remindMinutesRef = useRef(3)
+  const lastAlertAtRef = useRef<number>(Date.now())
+  const itemsRef = useRef<NotifItem[]>([])
 
   useEffect(() => {
     try {
@@ -199,6 +211,12 @@ export function AdminNotificationBell({
       const vEnabled = savedVoice === null ? true : savedVoice === '1'
       setVoiceEnabled(vEnabled)
       voiceEnabledRef.current = vEnabled
+
+      const savedRemind = localStorage.getItem(REMIND_PREF_KEY)
+      const parsedRemind = savedRemind === null ? 3 : Number(savedRemind)
+      const rMins = Number.isFinite(parsedRemind) && parsedRemind >= 0 ? parsedRemind : 3
+      setRemindMinutes(rMins)
+      remindMinutesRef.current = rMins
     } catch {}
   }, [])
 
@@ -224,6 +242,7 @@ export function AdminNotificationBell({
       if (!json?.ok || !Array.isArray(json.items)) return
 
       const fetched: NotifItem[] = json.items
+      itemsRef.current = fetched
       setItems(fetched)
       setUnreadCount(Number(json.unreadCount) || 0)
 
@@ -231,12 +250,14 @@ export function AdminNotificationBell({
       if (!initializedRef.current) {
         initializedRef.current = true
         lastSeenIdRef.current = latest?.id || null
+        lastAlertAtRef.current = Date.now()
         return
       }
 
       if (latest && latest.id !== lastSeenIdRef.current) {
         lastSeenIdRef.current = latest.id
         if (enableToast && !latest.read) {
+          lastAlertAtRef.current = Date.now()
           setToast(latest)
           playAlertWithVoice(
             buildVoiceText(latest),
@@ -283,6 +304,40 @@ export function AdminNotificationBell({
       window.removeEventListener('focus', onFocus)
     }
   }, [fetchNotifications])
+
+  // 미확인 견적 자동 재알림 (리마인드) 타이머
+  useEffect(() => {
+    if (!enableToast) return
+    const remindTimer = setInterval(() => {
+      const mins = remindMinutesRef.current
+      if (!mins || mins <= 0) return
+
+      const nowMs = Date.now()
+      const recentCutoff = nowMs - 24 * 60 * 60 * 1000
+      const recentUnread = itemsRef.current.filter(
+        (it) => !it.read && new Date(it.createdAt).getTime() >= recentCutoff,
+      )
+      if (recentUnread.length === 0) return
+      if (nowMs - lastAlertAtRef.current < mins * 60 * 1000) return
+
+      lastAlertAtRef.current = nowMs
+      const target = recentUnread[0]
+      const nameMatch = target.title.match(/\]\s*(.+)$/)
+      const customer = nameMatch?.[1]?.trim() || ''
+      const voiceMsg =
+        recentUnread.length === 1
+          ? `확인하지 않은 견적 요청이 1건 있습니다.${customer ? ` ${customer}.` : ''}`
+          : `확인하지 않은 견적 요청이 ${recentUnread.length}건 있습니다. 확인해 주세요.`
+
+      setToast(target)
+      playAlertWithVoice(voiceMsg, soundEnabledRef.current, voiceEnabledRef.current)
+      setTimeout(() => {
+        setToast((cur) => (cur?.id === target.id ? null : cur))
+      }, 12000)
+    }, 15000)
+
+    return () => clearInterval(remindTimer)
+  }, [enableToast])
 
   // 바깥 클릭 시 드롭다운 닫기
   useEffect(() => {
@@ -491,6 +546,30 @@ export function AdminNotificationBell({
               >
                 음성 테스트
               </button>
+            </div>
+
+            {/* 미확인 재알림 주기 설정 바 */}
+            <div className="px-4 py-1.5 bg-slate-50/70 border-b border-gray-100 flex items-center justify-between gap-2 text-[11px]">
+              <span className="font-bold text-gray-600">미확인 시 다시 알림</span>
+              <select
+                value={remindMinutes}
+                onChange={(e) => {
+                  const val = Number(e.target.value)
+                  setRemindMinutes(val)
+                  remindMinutesRef.current = val
+                  lastAlertAtRef.current = Date.now()
+                  try {
+                    localStorage.setItem(REMIND_PREF_KEY, String(val))
+                  } catch {}
+                }}
+                className="border border-gray-300 rounded-md px-2 py-0.5 text-[11px] font-bold text-gray-800 bg-white"
+              >
+                {REMIND_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
             {/* Web Push 구독 토글 바 */}
