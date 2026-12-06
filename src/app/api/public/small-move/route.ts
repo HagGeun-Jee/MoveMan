@@ -3,11 +3,13 @@ import prisma from '@/lib/prisma'
 import { SMALL_ITEM_MAP } from '@/lib/smallMove/catalog'
 import { getSyncedSmallItemMap } from '@/lib/smallMove/syncCatalog'
 import { calculateSmallMoveQuote, type SideInfo } from '@/lib/smallMove/pricing'
+import { getSmallMoveTierMaxCbm } from '@/lib/smallMove/tierBounds'
 import { sendSms, normalizePhone, isValidKoreanMobile } from '@/lib/smallMove/sms'
 import { calcPurgeAt, rateLimit, clientIp } from '@/lib/smallMove/purge'
 import { getDistance } from '@/app/actions/distance'
 import { movePhoto } from '@/lib/smallMove/storage'
 import { isValidStartTime } from '@/lib/smallMove/format'
+import { notifyAdminsNewRequest } from '@/lib/adminNotify'
 
 export const runtime = 'nodejs'
 
@@ -53,7 +55,9 @@ export async function POST(req: Request) {
   const contact = normalizePhone(str(body.contact, 20))
   const fromAddress = str(body.fromAddress, 200)
   const toAddress = str(body.toAddress, 200)
-  const homeType = ['ONE_ROOM', 'TWO_ROOM', 'THREE_ROOM'].includes(body.homeType) ? body.homeType : ''
+  const homeType = ['ONE_ROOM', 'ONE_HALF_ROOM', 'OFFICETEL_UNDER_15', 'TWO_ROOM', 'THREE_ROOM'].includes(body.homeType)
+    ? body.homeType
+    : ''
 
   if (!customerName) return NextResponse.json({ ok: false, message: '이름을 입력해 주세요.' }, { status: 400 })
   if (!isValidKoreanMobile(contact)) return NextResponse.json({ ok: false, message: '휴대폰 번호를 정확히 입력해 주세요.' }, { status: 400 })
@@ -85,6 +89,7 @@ export async function POST(req: Request) {
     packingService: Boolean(body.options?.packingService),
     airconCount: Math.max(0, Math.min(5, Math.floor(Number(body.options?.airconCount) || 0))),
     startTime: isValidStartTime(body.options?.startTime) ? body.options.startTime : '',
+    bufferRate: 0,
   }
 
   // 거리 (실패하면 20km 가정 후 관리자 확인)
@@ -110,7 +115,9 @@ export async function POST(req: Request) {
   }
 
   const syncedMap = await getSyncedSmallItemMap()
+  const tierMaxCbm = await getSmallMoveTierMaxCbm()
   const quote = calculateSmallMoveQuote({
+    tierMaxCbm,
     items,
     from: fromInfo,
     to: toInfo,
@@ -118,6 +125,7 @@ export async function POST(req: Request) {
     movingDate: md || null,
     packingService: options.packingService,
     airconCount: options.airconCount,
+    bufferRate: 0,
     laborCostPerPerson: labor,
     syncedMap,
   })
@@ -187,6 +195,15 @@ export async function POST(req: Request) {
   if (adminPhone) {
     void sendSms(adminPhone, `[이사브로스] 신규접수 ${id} ${customerName} / ${man(quote.min)}~${man(quote.max)}`, '신규접수')
   }
+
+  const shortAddr = (a: string) => a.split(/\s+/).slice(0, 2).join(' ')
+  await notifyAdminsNewRequest({
+    title: `[소형이사 접수] ${customerName}님`,
+    body: `예상 ${man(quote.min)}~${man(quote.max)} (${quote.totalCbm}㎥) · ${shortAddr(fromAddress)} → ${shortAddr(toAddress)}${md ? ` · 이사 ${md}` : ''}`,
+    url: `/small-moves/${id}`,
+    category: 'SMALL_MOVE',
+    requestId: id,
+  }).catch(() => {})
 
   return NextResponse.json({
     ok: true,

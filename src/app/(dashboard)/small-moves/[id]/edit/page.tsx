@@ -80,6 +80,7 @@ export default async function SmallMoveEditPage({ params }: { params: Promise<{ 
           airconCount: Number(options.airconCount) || 0,
           memo: r.memo,
           hasFinalAmount: r.finalAmount != null,
+          bufferPct: Number(options.bufferRate ?? 10),
         }}
         standardItems={standardItems}
       />

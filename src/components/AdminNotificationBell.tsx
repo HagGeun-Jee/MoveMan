@@ -1,0 +1,387 @@
+'use client'
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { Bell, BellRing, CheckCheck, ExternalLink, X } from 'lucide-react'
+
+interface NotifItem {
+  id: string
+  title: string
+  body: string
+  url: string
+  category: string
+  requestId: string
+  createdAt: string
+  read: boolean
+}
+
+function urlBase64ToUint8Array(base64String: string) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
+  const rawData = window.atob(base64)
+  const outputArray = new Uint8Array(rawData.length)
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i)
+  }
+  return outputArray
+}
+
+function timeAgo(iso: string) {
+  const diff = Date.now() - new Date(iso).getTime()
+  const sec = Math.max(0, Math.floor(diff / 1000))
+  if (sec < 60) return '방금 전'
+  const min = Math.floor(sec / 60)
+  if (min < 60) return `${min}분 전`
+  const hr = Math.floor(min / 60)
+  if (hr < 24) return `${hr}시간 전`
+  return `${Math.floor(hr / 24)}일 전`
+}
+
+const CATEGORY_BADGE: Record<string, { label: string; cls: string }> = {
+  SMALL_MOVE: { label: '소형이사', cls: 'bg-blue-100 text-blue-700' },
+  VISIT_HOME: { label: '가정방문', cls: 'bg-emerald-100 text-emerald-700' },
+  VISIT_OFFICE: { label: '사무실방문', cls: 'bg-amber-100 text-amber-800' },
+}
+
+export function AdminNotificationBell({
+  align = 'right',
+  enableToast = false,
+}: {
+  align?: 'left' | 'right'
+  enableToast?: boolean
+}) {
+  const router = useRouter()
+  const [open, setOpen] = useState(false)
+  const [items, setItems] = useState<NotifItem[]>([])
+  const [unreadCount, setUnreadCount] = useState(0)
+  const [pushSupported, setPushSupported] = useState(false)
+  const [pushSubscribed, setPushSubscribed] = useState(false)
+  const [pushBusy, setPushBusy] = useState(false)
+  const [pushMsg, setPushMsg] = useState('')
+  const [toast, setToast] = useState<NotifItem | null>(null)
+  const lastSeenIdRef = useRef<string | null>(null)
+  const initializedRef = useRef(false)
+  const panelRef = useRef<HTMLDivElement>(null)
+
+  const fetchNotifications = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/notifications', { cache: 'no-store' })
+      if (!res.ok) return
+      const json = await res.json()
+      if (!json?.ok || !Array.isArray(json.items)) return
+
+      const fetched: NotifItem[] = json.items
+      setItems(fetched)
+      setUnreadCount(Number(json.unreadCount) || 0)
+
+      const latest = fetched[0]
+      if (!initializedRef.current) {
+        initializedRef.current = true
+        lastSeenIdRef.current = latest?.id || null
+        return
+      }
+
+      if (latest && latest.id !== lastSeenIdRef.current) {
+        lastSeenIdRef.current = latest.id
+        if (enableToast && !latest.read) {
+          setToast(latest)
+          setTimeout(() => {
+            setToast((cur) => (cur?.id === latest.id ? null : cur))
+          }, 8000)
+        }
+      }
+    } catch {
+      // 폴링 네트워크 오류는 조용히 무시
+    }
+  }, [enableToast])
+
+  // Web Push 지원 및 현재 구독 상태 확인
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const supported =
+      'serviceWorker' in navigator &&
+      'PushManager' in window &&
+      'Notification' in window
+    setPushSupported(supported)
+    if (!supported) return
+
+    navigator.serviceWorker
+      .register('/sw.js')
+      .then((reg) => reg.pushManager.getSubscription())
+      .then((sub) => {
+        setPushSubscribed(Boolean(sub))
+      })
+      .catch(() => {})
+  }, [])
+
+  // 주기적 폴링 (20초) + 포커스 시 즉시 조회
+  useEffect(() => {
+    fetchNotifications()
+    const timer = setInterval(fetchNotifications, 20000)
+    const onFocus = () => fetchNotifications()
+    window.addEventListener('focus', onFocus)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [fetchNotifications])
+
+  // 바깥 클릭 시 드롭다운 닫기
+  useEffect(() => {
+    if (!open) return
+    const onClick = (e: MouseEvent) => {
+      if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
+        setOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onClick)
+    return () => document.removeEventListener('mousedown', onClick)
+  }, [open])
+
+  const togglePushSubscription = async () => {
+    if (!pushSupported || pushBusy) return
+    setPushBusy(true)
+    setPushMsg('')
+    try {
+      const reg = await navigator.serviceWorker.register('/sw.js')
+      const existing = await reg.pushManager.getSubscription()
+
+      if (existing) {
+        await fetch('/api/admin/push', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ endpoint: existing.endpoint }),
+        })
+        await existing.unsubscribe()
+        setPushSubscribed(false)
+        setPushMsg('브라우저 푸쉬 알림이 해제되었습니다.')
+        return
+      }
+
+      const perm = await Notification.requestPermission()
+      if (perm !== 'granted') {
+        setPushMsg('브라우저 알림 권한이 차단되어 있습니다. 사이트 설정에서 허용해 주세요.')
+        return
+      }
+
+      const keyRes = await fetch('/api/admin/push', { cache: 'no-store' })
+      const keyJson = await keyRes.json().catch(() => ({}))
+      if (!keyRes.ok || !keyJson.publicKey) {
+        setPushMsg('푸쉬 키를 불러오지 못했습니다.')
+        return
+      }
+
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyJson.publicKey),
+      })
+
+      const saveRes = await fetch('/api/admin/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(sub.toJSON()),
+      })
+
+      if (!saveRes.ok) {
+        setPushMsg('푸쉬 구독 저장에 실패했습니다.')
+        return
+      }
+
+      setPushSubscribed(true)
+      setPushMsg('푸쉬 알림이 활성화되었습니다!')
+    } catch (err) {
+      console.error(err)
+      setPushMsg('푸쉬 설정 중 오류가 발생했습니다.')
+    } finally {
+      setPushBusy(false)
+    }
+  }
+
+  const markAsReadAndGo = async (item: NotifItem) => {
+    setOpen(false)
+    setToast(null)
+    if (!item.read) {
+      setItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, read: true } : it)))
+      setUnreadCount((c) => Math.max(0, c - 1))
+      await fetch('/api/admin/notifications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id }),
+      }).catch(() => {})
+    }
+    router.push(item.url)
+  }
+
+  const markAllRead = async () => {
+    setItems((prev) => prev.map((it) => ({ ...it, read: true })))
+    setUnreadCount(0)
+    await fetch('/api/admin/notifications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    }).catch(() => {})
+  }
+
+  return (
+    <>
+      <div className="relative" ref={panelRef}>
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          className="relative p-2 rounded-lg text-gray-600 hover:text-blue-700 hover:bg-blue-50 transition-colors"
+          title="신규 견적 접수 알림"
+          aria-label="신규 견적 접수 알림"
+        >
+          {pushSubscribed ? <BellRing size={19} className="text-blue-600" /> : <Bell size={19} />}
+          {unreadCount > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center leading-none shadow-xs">
+              {unreadCount > 99 ? '99+' : unreadCount}
+            </span>
+          )}
+        </button>
+
+        {open && (
+          <div
+            className={`absolute top-full mt-2 w-80 sm:w-96 bg-white rounded-2xl border border-gray-200 shadow-xl z-50 overflow-hidden ${
+              align === 'left' ? 'left-0' : 'right-0'
+            }`}
+          >
+            <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2 bg-slate-50">
+              <div className="flex items-center gap-1.5">
+                <span className="font-black text-sm text-gray-900">견적 접수 알림</span>
+                {unreadCount > 0 && (
+                  <span className="text-[11px] font-bold bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full">
+                    미확인 {unreadCount}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={markAllRead}
+                    className="text-[11px] font-bold text-gray-500 hover:text-blue-600 flex items-center gap-0.5"
+                  >
+                    <CheckCheck size={13} />
+                    모두 읽음
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  className="text-gray-400 hover:text-gray-600 p-0.5"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            {/* Web Push 구독 토글 바 */}
+            <div className="px-4 py-2.5 bg-blue-50/70 border-b border-blue-100 flex items-center justify-between gap-2">
+              <div className="text-[11px] text-blue-900 leading-snug">
+                {pushSupported ? (
+                  pushSubscribed ? (
+                    <span className="font-bold text-emerald-700">백그라운드 푸쉬 알림 켜짐</span>
+                  ) : (
+                    <span>창이 닫혀 있어도 새 견적을 푸쉬로 받으세요</span>
+                  )
+                ) : (
+                  <span className="text-gray-600">앱 내 실시간 알림이 활성화되어 있습니다</span>
+                )}
+              </div>
+              {pushSupported && (
+                <button
+                  type="button"
+                  onClick={togglePushSubscription}
+                  disabled={pushBusy}
+                  className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                    pushSubscribed
+                      ? 'bg-white border border-gray-300 text-gray-700 hover:bg-gray-50'
+                      : 'bg-blue-600 text-white hover:bg-blue-700'
+                  }`}
+                >
+                  {pushBusy ? '처리중...' : pushSubscribed ? '푸쉬 끄기' : '푸쉬 켜기'}
+                </button>
+              )}
+            </div>
+            {pushMsg && (
+              <div className="px-4 py-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 border-b border-blue-100">
+                {pushMsg}
+              </div>
+            )}
+
+            <div className="max-h-80 overflow-y-auto divide-y divide-gray-100">
+              {items.length === 0 ? (
+                <div className="py-10 text-center text-xs text-gray-400">
+                  최근 접수된 알림이 없습니다.
+                </div>
+              ) : (
+                items.map((item) => {
+                  const badge = CATEGORY_BADGE[item.category] || {
+                    label: '접수',
+                    cls: 'bg-gray-100 text-gray-700',
+                  }
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => markAsReadAndGo(item)}
+                      className={`w-full text-left px-4 py-3 hover:bg-slate-50 transition-colors flex items-start gap-2.5 ${
+                        item.read ? 'opacity-70' : 'bg-blue-50/30'
+                      }`}
+                    >
+                      <span
+                        className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
+                          item.read ? 'bg-transparent' : 'bg-blue-600'
+                        }`}
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${badge.cls}`}>
+                            {badge.label}
+                          </span>
+                          <span className="text-[10px] text-gray-400">{timeAgo(item.createdAt)}</span>
+                        </div>
+                        <p className="text-xs font-bold text-gray-900 mt-1 truncate">{item.title}</p>
+                        <p className="text-[11px] text-gray-600 mt-0.5 line-clamp-2 leading-snug">
+                          {item.body}
+                        </p>
+                      </div>
+                      <ExternalLink size={13} className="text-gray-400 shrink-0 mt-1" />
+                    </button>
+                  )
+                })
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 실시간 인앱 토스트 (새 견적 도착 시) */}
+      {enableToast && toast && (
+        <div className="fixed top-4 right-4 left-4 sm:left-auto sm:w-96 z-50 bg-slate-900 text-white rounded-2xl shadow-2xl border border-slate-700 p-4 flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center shrink-0">
+            <BellRing size={18} />
+          </div>
+          <button
+            type="button"
+            onClick={() => markAsReadAndGo(toast)}
+            className="flex-1 text-left min-w-0"
+          >
+            <p className="text-xs font-black text-blue-300">새 견적 접수 알림</p>
+            <p className="text-sm font-bold mt-0.5 truncate">{toast.title}</p>
+            <p className="text-xs text-slate-300 mt-0.5 line-clamp-2">{toast.body}</p>
+          </button>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="text-slate-400 hover:text-white p-1 shrink-0"
+            aria-label="닫기"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+    </>
+  )
+}

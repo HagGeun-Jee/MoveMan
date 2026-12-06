@@ -23,6 +23,8 @@ export interface QuoteInput {
   packingService: boolean
   airconCount: number
   laborCostPerPerson?: number // CostStandardMaster.maleLaborCost
+  bufferRate?: number // 여유분(데드스페이스) 비율 0~0.5, 기본 0
+  tierMaxCbm?: Partial<Record<TonnageTierKey, number>> // 차량 마스터 기준 톤수별 최대 CBM
   syncedMap?: Record<string, SmallItem>
 }
 
@@ -39,11 +41,12 @@ export interface QuoteResult {
 }
 
 // 조정 가능한 상수 (추후 관리자 설정 화면으로 이동 예정)
-const CBM_BUFFER_RATE = 0.1 // 미체크 소품 여유분 10%
+const CBM_BUFFER_RATE = 0 // 기본 여유분(데드스페이스) 0% - 접수별로 관리자가 수정 가능
+// 톤수별 적재 CBM 상한은 차량 마스터(VehicleMaster.maxCbm)를 기준으로 하며, 아래 값은 마스터에 값이 없을 때의 기본값(방문견적 기준과 동일)
 const TIER_LIMITS: { key: TonnageTierKey; maxCbm: number; helpers: number; floorMult: number; ladderFee: number }[] = [
-  { key: '1', maxCbm: 5.5, helpers: 1, floorMult: 1.0, ladderFee: 80000 },
-  { key: '2.5', maxCbm: 12, helpers: 2, floorMult: 1.5, ladderFee: 110000 },
-  { key: '5', maxCbm: 20, helpers: 3, floorMult: 2.0, ladderFee: 150000 },
+  { key: '1', maxCbm: 7, helpers: 1, floorMult: 1.0, ladderFee: 80000 },
+  { key: '2.5', maxCbm: 15, helpers: 2, floorMult: 1.5, ladderFee: 110000 },
+  { key: '5', maxCbm: 31, helpers: 3, floorMult: 2.0, ladderFee: 150000 },
 ]
 const STAIR_FEE_PER_FLOOR = 10000 // 엘리베이터 없는 3층부터 층당(1톤 기준)
 const PARKING_FAR_FEE = 20000
@@ -79,13 +82,14 @@ export function calculateSmallMoveQuote(input: QuoteInput): QuoteResult {
     cbm += resolved.effectiveUnitCbm * qty
     if (it.id === 'piano' || resolved.name === '피아노') hasPiano = true
   }
-  const totalCbm = Math.round(cbm * (1 + CBM_BUFFER_RATE) * 10) / 10
+  const bufferRate = Math.max(0, Math.min(0.5, input.bufferRate ?? CBM_BUFFER_RATE))
+  const totalCbm = Math.round(cbm * (1 + bufferRate) * 10) / 10
 
-  const tier =
-    TIER_LIMITS.find((t) => totalCbm <= t.maxCbm) || TIER_LIMITS[TIER_LIMITS.length - 1]
+  const limits = TIER_LIMITS.map((t) => ({ ...t, maxCbm: input.tierMaxCbm?.[t.key] ?? t.maxCbm }))
+  const tier = limits.find((t) => totalCbm <= t.maxCbm) || limits[limits.length - 1]
   const rule = { ...TONNAGE_DISTANCE_FARE_TABLE[tier.key], label: fixVehicleLabel(TONNAGE_DISTANCE_FARE_TABLE[tier.key].label) }
 
-  if (totalCbm > TIER_LIMITS[TIER_LIMITS.length - 1].maxCbm) {
+  if (totalCbm > limits[limits.length - 1].maxCbm) {
     consultReasons.push('물량이 많아 5톤 차량 1대로 부족할 수 있어 상담이 필요합니다.')
   }
   if (hasPiano) consultReasons.push('피아노는 전문 인력 투입이 필요해 별도 상담이 필요합니다.')

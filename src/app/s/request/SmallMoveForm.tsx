@@ -5,12 +5,13 @@ import DaumPostcodeEmbed from 'react-daum-postcode'
 import {
   SMALL_ITEMS,
   SMALL_CATEGORY_LABEL,
-  HOME_TYPES,
+  SMALL_ONLY_HOME_TYPES,
   type SmallCategory,
   type SmallItem,
 } from '@/lib/smallMove/catalog'
 import { compressImageFile } from '@/lib/imageCompressor'
 import { ItemIconByName } from '@/lib/smallMove/ItemIcon'
+import { MoveDatePicker } from '@/components/MoveDatePicker'
 import { START_TIME_OPTIONS } from '@/lib/smallMove/format'
 
 interface Side {
@@ -342,8 +343,8 @@ export function SmallMoveForm({ catalogItems = SMALL_ITEMS }: { catalogItems?: S
       {step === 0 && (
         <div className="space-y-4">
           <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
-            <h3 className="font-black">어떤 집인가요?</h3>
-            {HOME_TYPES.map((h) => (
+            <h3 className="font-black">어떤 공간인가요?</h3>
+            {SMALL_ONLY_HOME_TYPES.map((h) => (
               <button
                 key={h.id}
                 type="button"
@@ -359,14 +360,7 @@ export function SmallMoveForm({ catalogItems = SMALL_ITEMS }: { catalogItems?: S
           </div>
           <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
             <h3 className="font-black">이사 희망일</h3>
-            <input
-              type="date"
-              min={today}
-              disabled={dateUndecided}
-              value={movingDate}
-              onChange={(e) => setMovingDate(e.target.value)}
-              className="w-full border border-slate-300 rounded-xl px-3 py-3 disabled:bg-slate-100"
-            />
+            <MoveDatePicker value={movingDate} onChange={setMovingDate} minDate={today} disabled={dateUndecided} />
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"

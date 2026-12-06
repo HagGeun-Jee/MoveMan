@@ -15,6 +15,7 @@ import {
   type SmallMoveItemEntry,
 } from '@/lib/smallMove/catalog'
 import { ItemIconByName } from '@/lib/smallMove/ItemIcon'
+import { MoveDatePicker } from '@/components/MoveDatePicker'
 import { START_TIME_OPTIONS, formatPhone } from '@/lib/smallMove/format'
 import { matchesKoreanSearch } from '@/lib/itemFilterUtils'
 import { createPhoneSmallMoveAction } from '@/app/actions/smallMove'
@@ -88,6 +89,7 @@ export function NewPhoneQuoteForm({
   const [searchQuery, setSearchQuery] = useState('')
   const [quickCat, setQuickCat] = useState<SmallCategory>('APPLIANCE')
   const [packingService, setPackingService] = useState(false)
+  const [bufferPct, setBufferPct] = useState(0)
   const [memo, setMemo] = useState('')
   const [postcodeFor, setPostcodeFor] = useState<'from' | 'to' | null>(null)
   const [error, setError] = useState('')
@@ -208,6 +210,7 @@ export function NewPhoneQuoteForm({
     items: payloadItems,
     options: { packingService },
     memo,
+    bufferRate: bufferPct,
   }
 
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -314,10 +317,10 @@ export function NewPhoneQuoteForm({
             ))}
           </select>
         </label>
-        <label className="space-y-1">
-          <span className="font-bold">이사 희망일 (비우면 미정)</span>
-          <input type="date" value={movingDate} onChange={(e) => setMovingDate(e.target.value)} className={input} />
-        </label>
+        <div className="space-y-1 sm:col-span-2">
+          <span className="font-bold">이사 희망일</span>
+          <MoveDatePicker value={movingDate} onChange={setMovingDate} allowClear />
+        </div>
         <label className="space-y-1">
           <span className="font-bold">작업 시작 시간 (24시간)</span>
           <select value={startTime} onChange={(e) => setStartTime(e.target.value)} className={input}>
@@ -518,6 +521,21 @@ export function NewPhoneQuoteForm({
           포장 서비스(반포장)
         </label>
         <p className="text-xs text-gray-500">❄️ 에어컨은 탈거 후 운송만 가능하며 별도 추가 비용은 없습니다. (재설치 불가)</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-bold text-xs">물품 부피 여유분(데드스페이스)</span>
+          <input
+            type="number"
+            min={0}
+            max={50}
+            value={bufferPct}
+            onChange={(e) => setBufferPct(Math.max(0, Math.min(50, Number(e.target.value) || 0)))}
+            className="w-20 border border-gray-300 rounded-lg px-2 py-1 text-sm font-bold text-right"
+          />
+          <span className="text-xs">%</span>
+          <span className="text-[11px] text-gray-500">
+            선택 {totalCbm.toFixed(2)}㎥ → 적용 {(totalCbm * (1 + bufferPct / 100)).toFixed(2)}㎥ (기본 0%)
+          </span>
+        </div>
         <textarea
           value={memo}
           onChange={(e) => setMemo(e.target.value)}

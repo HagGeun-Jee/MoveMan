@@ -14,8 +14,11 @@ import { getSyncedSmallItemMap } from '@/lib/smallMove/syncCatalog'
 import { formatPhone, fmtMoveDate, kstDateStr, fmtKstDateTime } from '@/lib/smallMove/format'
 import { ItemIconByName } from '@/lib/smallMove/ItemIcon'
 import { getDistance } from '@/app/actions/distance'
+import { getCostStandards } from '@/app/actions/costStandards'
+import { getLadderFares } from '@/app/actions/ladder'
 import { PrintButton } from '@/components/PrintButton'
 import { ReplyForm } from './ReplyForm'
+import { CostCalcPanel } from './CostCalcPanel'
 
 export const dynamic = 'force-dynamic'
 const won = (n: number) => n.toLocaleString('ko-KR') + '원'
@@ -46,6 +49,7 @@ export default async function SmallMoveDetail({ params }: { params: Promise<{ id
   const rawCbm = Math.round(resolvedItems.reduce((sum, i) => sum + i.effectiveUnitCbm * i.qty, 0) * 100) / 100
   const photoSrc = (path: string) => `/api/admin/small-move-photo?path=${encodeURIComponent(path)}`
   const startTime: string = options.startTime || ''
+  const bufferPct: number = Number(options.bufferRate ?? 10)
   const history: { at: string; by: string; fields: string[] }[] = Array.isArray(options.history) ? options.history : []
   let route: { km: number; toll?: number; byClass?: any; duration?: string } = {
     km: r.distanceKm,
@@ -64,6 +68,14 @@ export default async function SmallMoveDetail({ params }: { params: Promise<{ id
   }
   const tollClass = /2\.5/.test(r.vehicleLabel) ? 'class2' : /5톤/.test(r.vehicleLabel) ? 'class3' : 'class1'
   const tollForVehicle: number | undefined = route.byClass?.[tollClass] ?? route.toll
+  const tierKey: '1' | '2.5' | '5' = /2\.5/.test(r.vehicleLabel) ? '2.5' : /5톤/.test(r.vehicleLabel) ? '5' : '1'
+  const [costStandards, ladderFares] = await Promise.all([
+    getCostStandards(),
+    getLadderFares().catch(() => []),
+  ])
+  const costBased: { price: number; at: string } | null =
+    options.costBased && typeof options.costBased.price === 'number' ? options.costBased : null
+  const isPastMoving = r.movingDate ? r.movingDate.getTime() + 24 * 3600 * 1000 < Date.now() : false
   const home = HOME_TYPES.find((h) => h.id === r.homeType)?.label || r.homeType
 
   const sideText = (s: any) =>
@@ -134,7 +146,7 @@ export default async function SmallMoveDetail({ params }: { params: Promise<{ id
         </div>
 
         <section className="bg-white rounded-2xl border border-gray-200 p-4 text-sm">
-          <h2 className="font-black mb-2">물품 (선택 합계 {rawCbm}㎥ → 여유분 10% 포함 {r.totalCbm}㎥ · 추천 {fixVehicleLabel(r.vehicleLabel)})</h2>
+          <h2 className="font-black mb-2">물품 (선택 합계 {rawCbm}㎥ → 여유분 {bufferPct}% 포함 {r.totalCbm}㎥ · 추천 {fixVehicleLabel(r.vehicleLabel)})</h2>
           <div className="space-y-3">
             {(Object.keys(SMALL_CATEGORY_LABEL) as SmallCategory[]).map((cat) => {
               const rows = resolvedItems.filter((i) => i.category === cat)
@@ -214,6 +226,29 @@ export default async function SmallMoveDetail({ params }: { params: Promise<{ id
           </ul>
         </section>
 
+        <CostCalcPanel
+          id={r.id}
+          disabled={Boolean(r.purgedAt) || isPastMoving}
+          vehicleLabel={fixVehicleLabel(r.vehicleLabel)}
+          tierKey={tierKey}
+          totalCbm={r.totalCbm}
+          distanceKm={Math.round(route.km * 10) / 10}
+          tollFare={tollForVehicle ?? route.toll ?? 0}
+          tollFareByClass={route.byClass ?? null}
+          movingDateIso={r.movingDate ? r.movingDate.toISOString() : null}
+          fromFloor={Number(fromInfo.floor) || 1}
+          toFloor={Number(toInfo.floor) || 1}
+          isFromLadder={Boolean(fromInfo.ladder)}
+          isToLadder={Boolean(toInfo.ladder)}
+          costStandards={costStandards}
+          ladderFares={ladderFares}
+          estMin={r.estMin}
+          estMax={r.estMax}
+          finalAmount={r.finalAmount}
+          costBasedPrice={costBased?.price ?? null}
+          costBasedAt={costBased?.at ?? null}
+        />
+
         {history.length > 0 && (
           <section className="bg-white rounded-2xl border border-gray-200 p-4 text-sm">
             <h2 className="font-black mb-2">수정 이력</h2>
@@ -233,7 +268,7 @@ export default async function SmallMoveDetail({ params }: { params: Promise<{ id
             contact={r.contact}
             status={r.status}
             finalAmount={r.finalAmount}
-            suggestedAmount={Math.round((r.estMin + r.estMax) / 2 / 1000) * 1000}
+            suggestedAmount={costBased?.price ?? Math.round((r.estMin + r.estMax) / 2 / 1000) * 1000}
             adminComment={r.adminComment}
             siteUrl={process.env.NEXT_PUBLIC_SITE_URL || ''}
             startTime={startTime}

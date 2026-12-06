@@ -14,6 +14,7 @@ import {
   type SmallMoveItemEntry,
 } from '@/lib/smallMove/catalog'
 import { ItemIconByName } from '@/lib/smallMove/ItemIcon'
+import { MoveDatePicker } from '@/components/MoveDatePicker'
 import { START_TIME_OPTIONS, formatPhone } from '@/lib/smallMove/format'
 import { matchesKoreanSearch } from '@/lib/itemFilterUtils'
 import { updateSmallMoveDetailsAction } from '@/app/actions/smallMove'
@@ -59,6 +60,7 @@ export interface EditInitial {
   airconCount: number
   memo: string
   hasFinalAmount: boolean
+  bufferPct: number
 }
 
 const input = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm'
@@ -96,6 +98,7 @@ export function EditForm({ init, standardItems }: { init: EditInitial; standardI
   const [airconCount, setAirconCount] = useState(init.airconCount)
   const [memo, setMemo] = useState(init.memo)
   const [recalc, setRecalc] = useState(true)
+  const [bufferPct, setBufferPct] = useState<number>(init.bufferPct)
   const [postcodeFor, setPostcodeFor] = useState<'from' | 'to' | null>(null)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -213,6 +216,7 @@ export function EditForm({ init, standardItems }: { init: EditInitial; standardI
     options: { packingService, airconCount },
     memo,
     recalc,
+    bufferRate: bufferPct,
   }
 
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -284,10 +288,10 @@ export function EditForm({ init, standardItems }: { init: EditInitial; standardI
             ))}
           </select>
         </label>
-        <label className="space-y-1">
-          <span className="font-bold">이사 희망일 (비우면 미정)</span>
-          <input type="date" value={movingDate} onChange={(e) => setMovingDate(e.target.value)} className={input} />
-        </label>
+        <div className="space-y-1 sm:col-span-2">
+          <span className="font-bold">이사 희망일</span>
+          <MoveDatePicker value={movingDate} onChange={setMovingDate} allowClear />
+        </div>
         <label className="space-y-1">
           <span className="font-bold">작업 시작 시간 (24시간)</span>
           <select value={startTime} onChange={(e) => setStartTime(e.target.value)} className={input}>
@@ -498,6 +502,22 @@ export function EditForm({ init, standardItems }: { init: EditInitial; standardI
           <input type="checkbox" checked={recalc} onChange={(e) => setRecalc(e.target.checked)} className="w-4 h-4" />
           저장 시 예상 견적(범위·CBM·추천 차량) 자동 재산정
         </label>
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <span className="font-bold text-xs">물품 부피 여유분(데드스페이스)</span>
+          <input
+            type="number"
+            min={0}
+            max={50}
+            step={1}
+            value={bufferPct}
+            onChange={(e) => setBufferPct(Math.max(0, Math.min(50, Number(e.target.value) || 0)))}
+            className="w-20 border border-amber-300 bg-white rounded-lg px-2 py-1 text-sm font-bold text-right"
+          />
+          <span className="text-xs">%</span>
+          <span className="text-[11px] text-amber-800">
+            선택 {totalCbm.toFixed(2)}㎥ → 적용 {(totalCbm * (1 + bufferPct / 100)).toFixed(2)}㎥ (톤수 경계에서는 0%부터 시작해 조정하세요)
+          </span>
+        </div>
         {init.hasFinalAmount && (
           <p className="text-xs text-amber-800">이미 입력된 확정 금액은 자동으로 바뀌지 않습니다. 저장 후 상세에서 확정 금액을 확인해 주세요.</p>
         )}

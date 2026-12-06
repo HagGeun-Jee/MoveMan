@@ -8,7 +8,15 @@ import { getPartnerCompanies } from '@/app/actions/partner'
 import { QuickVisitBookingTrigger } from '@/components/PartnerQuickBookingAndStatsModals'
 import { isEstimateCancelled } from '@/lib/estimateStatus'
 import { STATUS_LABEL, fixVehicleLabel } from '@/lib/smallMove/catalog'
-import { formatPhone, fmtMoveDate } from '@/lib/smallMove/format'
+import { formatPhone, fmtMoveDate, fmtKstDateTime } from '@/lib/smallMove/format'
+
+const smStartTime = (optionsJson: string): string => {
+  try {
+    return JSON.parse(optionsJson || '{}').startTime || ''
+  } catch {
+    return ''
+  }
+}
 
 // 한국 표준시(KST, Asia/Seoul) 기준 오늘 날짜 정보 구하기 (Vercel UTC 환경 대응)
 function getKoreaToday() {
@@ -311,16 +319,26 @@ export default async function DashboardPage() {
                         <span className="text-xs text-gray-500">{sm.contact ? formatPhone(sm.contact) : ''}</span>
                       </div>
                       <p className="text-xs text-gray-500 truncate mt-0.5">
-                        {sm.fromAddress} → {sm.toAddress} · {fixVehicleLabel(sm.vehicleLabel)} ({sm.totalCbm}㎥)
+                        {sm.fromAddress} → {sm.toAddress}
                       </p>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-[11px] text-gray-600">
+                        <span><span className="text-gray-400">접수</span> <b className="text-gray-800">{fmtKstDateTime(sm.createdAt).slice(5)}</b></span>
+                        <span>
+                          <span className="text-gray-400">이사</span>{' '}
+                          <b className="text-blue-800">
+                            {sm.movingDate ? fmtMoveDate(sm.movingDate).slice(5) : '미정'}
+                            {smStartTime(sm.options) ? ` ${smStartTime(sm.options)}` : ''}
+                          </b>
+                        </span>
+                        <span><span className="text-gray-400">거리</span> <b className="text-gray-800">{Math.round(sm.distanceKm * 10) / 10}km</b></span>
+                        <span><span className="text-gray-400">물량</span> <b className="text-gray-800">{sm.totalCbm}㎥</b><span className="text-gray-500"> · {fixVehicleLabel(sm.vehicleLabel)}</span></span>
+                      </div>
                     </div>
                     <div className="text-right shrink-0">
                       <div className="font-black text-sm text-gray-900">
                         {sm.finalAmount != null ? `${sm.finalAmount.toLocaleString('ko-KR')}원` : `${Math.round(sm.estMin / 10000)}~${Math.round(sm.estMax / 10000)}만`}
                       </div>
-                      <div className="text-[11px] text-gray-500">
-                        {STATUS_LABEL[sm.status] || sm.status} · {sm.movingDate ? fmtMoveDate(sm.movingDate).slice(5) : '미정'}
-                      </div>
+                      <div className="text-[11px] text-gray-500">{STATUS_LABEL[sm.status] || sm.status}</div>
                     </div>
                   </Link>
                 </li>

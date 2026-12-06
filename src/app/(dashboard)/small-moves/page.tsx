@@ -1,11 +1,18 @@
 import Link from 'next/link'
 import prisma from '@/lib/prisma'
-import { STATUS_LABEL } from '@/lib/smallMove/catalog'
-import { fmtMoveDate } from '@/lib/smallMove/format'
+import { STATUS_LABEL, fixVehicleLabel } from '@/lib/smallMove/catalog'
+import { fmtMoveDate, fmtKstDateTime } from '@/lib/smallMove/format'
 
 export const dynamic = 'force-dynamic'
 
 const won = (n: number) => n.toLocaleString('ko-KR') + '원'
+const startTimeOf = (optionsJson: string): string => {
+  try {
+    return JSON.parse(optionsJson || '{}').startTime || ''
+  } catch {
+    return ''
+  }
+}
 const TABS = ['ALL', 'RECEIVED', 'REVIEWING', 'QUOTED', 'BOOKED', 'CANCELED']
 
 export default async function SmallMovesPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
@@ -87,13 +94,45 @@ export default async function SmallMovesPage({ searchParams }: { searchParams: P
                     <div className="text-xs text-gray-500 truncate">
                       {r.fromAddress} → {r.toAddress}
                     </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-[11px] text-gray-600">
+                      <span>
+                        <span className="text-gray-400">접수</span>{' '}
+                        <b className="text-gray-800">{fmtKstDateTime(r.createdAt).slice(5)}</b>
+                      </span>
+                      <span>
+                        <span className="text-gray-400">이사</span>{' '}
+                        <b className="text-blue-800">
+                          {r.movingDate ? fmtMoveDate(r.movingDate).slice(5) : '일정미정'}
+                          {startTimeOf(r.options) ? ` ${startTimeOf(r.options)}` : ''}
+                        </b>
+                      </span>
+                      <span>
+                        <span className="text-gray-400">거리</span>{' '}
+                        <b className="text-gray-800">{Math.round(r.distanceKm * 10) / 10}km</b>
+                      </span>
+                      <span>
+                        <span className="text-gray-400">물량</span>{' '}
+                        <b className="text-gray-800">{r.totalCbm}㎥</b>
+                        <span className="text-gray-500"> · {fixVehicleLabel(r.vehicleLabel)}</span>
+                      </span>
+                    </div>
                   </div>
                   <div className="text-right text-xs shrink-0">
                     <div className="font-black text-sm">
                       {r.finalAmount != null ? won(r.finalAmount) : `${won(r.estMin)}~`}
                     </div>
-                    <div className="text-gray-500">
-                      {STATUS_LABEL[r.status]} · {r.movingDate ? fmtMoveDate(r.movingDate).slice(5) : '일정미정'}
+                    <div className="mt-0.5">
+                      <span className={`px-1.5 py-0.5 rounded font-bold ${
+                        r.status === 'BOOKED'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : r.status === 'QUOTED'
+                          ? 'bg-blue-100 text-blue-800'
+                          : r.status === 'CANCELED'
+                          ? 'bg-gray-200 text-gray-600'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {STATUS_LABEL[r.status]}
+                      </span>
                     </div>
                   </div>
                 </Link>

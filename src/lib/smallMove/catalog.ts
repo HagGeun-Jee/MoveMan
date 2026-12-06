@@ -121,8 +121,8 @@ export function resolveSmallMoveItem(
     entry.action && SMALL_MOVE_ACTIONS.includes(entry.action)
       ? entry.action
       : entry.dispose
-      ? '폐기'
-      : '이동'
+        ? '폐기'
+        : '이동'
   const excludeBase = action !== '이동'
   // 폐기/내림/존치 시 기본 CBM은 제외하고 내품 CBM만 합산, 이동 시 기본+내품 합산
   const effectiveUnitCbm = excludeBase ? innerCbm : cbm + innerCbm
@@ -145,10 +145,16 @@ export function resolveSmallMoveItem(
   }
 }
 
+export const SMALL_ONLY_HOME_TYPES = [
+  { id: 'ONE_ROOM', label: '원룸', desc: '원룸 · 약 10평 미만', baseCbm: 0 },
+  { id: 'ONE_HALF_ROOM', label: '1.5룸', desc: '분리형 원룸 · 방+거실', baseCbm: 0 },
+  { id: 'OFFICETEL_UNDER_15', label: '오피스텔 (15평형 미만)', desc: '소형 오피스텔 · 15평형 미만', baseCbm: 0 },
+] as const
+
 export const HOME_TYPES = [
-  { id: 'ONE_ROOM', label: '원룸', desc: '약 10평 이하 / 방 1개 + 주방', baseCbm: 0 },
+  ...SMALL_ONLY_HOME_TYPES,
   { id: 'TWO_ROOM', label: '투룸', desc: '약 10~20평 / 방 2개', baseCbm: 0 },
-  { id: 'THREE_ROOM', label: '쓰리룸 이상', desc: '방 3개 이상 (상담 권장)', baseCbm: 0 },
+  { id: 'THREE_ROOM', label: '쓰리룸 이상', desc: '방 3개 이상 (방문 견적)', baseCbm: 0 },
 ] as const
 
 export type HomeTypeId = (typeof HOME_TYPES)[number]['id']

@@ -10,6 +10,7 @@ import { calcPurgeAt } from '@/lib/smallMove/purge'
 import { buildReplySms } from '@/lib/smallMove/smsText'
 import { isValidStartTime, kstDateStr } from '@/lib/smallMove/format'
 import { calculateSmallMoveQuote } from '@/lib/smallMove/pricing'
+import { getSmallMoveTierMaxCbm } from '@/lib/smallMove/tierBounds'
 import { SMALL_ITEM_MAP, SMALL_MOVE_ACTIONS, SMALL_CATEGORY_LABEL, type SmallCategory, type SmallItem, type SmallMoveAction, type SmallMoveItemEntry } from '@/lib/smallMove/catalog'
 import { getSyncedSmallItemMap, SMALL_CATALOG_KEY } from '@/lib/smallMove/syncCatalog'
 import { getDistance } from '@/app/actions/distance'
@@ -103,6 +104,7 @@ export async function updateSmallMoveDetailsAction(formData: FormData) {
   }
 
   const syncedMap = await getSyncedSmallItemMap()
+  const tierMaxCbm = await getSmallMoveTierMaxCbm()
   const stdRows = await prisma.standardItem.findMany({ select: { id: true, name: true, spec: true, defaultCbm: true, defaultInnerCbm: true } })
   const stdByKey = new Map(stdRows.map((s) => [`${s.name}__${s.spec}`, s]))
 
@@ -147,6 +149,8 @@ export async function updateSmallMoveDetailsAction(formData: FormData) {
   opt.packingService = Boolean(p.options?.packingService)
   opt.airconCount = Math.max(0, Math.min(5, Math.floor(Number(p.options?.airconCount) || 0)))
   opt.startTime = isValidStartTime(p.startTime) ? p.startTime : ''
+  // 여유분(데드스페이스) %: 신규 접수 기본 0, 이전(미저장) 접수는 당시 기본값 10%로 간주
+  opt.bufferRate = Math.max(0, Math.min(50, Number(p.bufferRate ?? prevOpt.bufferRate ?? 10) || 0))
 
   // 주소가 바뀌면 경로 거리·통행료 재계산
   let distanceKm = cur.distanceKm
@@ -184,6 +188,7 @@ export async function updateSmallMoveDetailsAction(formData: FormData) {
   if (homeType !== cur.homeType) changed.push('주거형태')
   if (kstDateStr(movingDate) !== kstDateStr(cur.movingDate)) changed.push('이사일')
   if (opt.startTime !== (prevOpt.startTime || '')) changed.push('작업시작시간')
+  if (opt.bufferRate !== Number(prevOpt.bufferRate ?? 10)) changed.push('여유분')
   if (fromAddress !== cur.fromAddress) changed.push('출발지 주소')
   if (toAddress !== cur.toAddress) changed.push('도착지 주소')
   if (JSON.stringify(fromInfo) !== JSON.stringify(sideOf(safe(cur.fromInfo, {})))) changed.push('출발지 작업환경')
@@ -215,6 +220,7 @@ export async function updateSmallMoveDetailsAction(formData: FormData) {
       /* 기본값 */
     }
     const q = calculateSmallMoveQuote({
+      tierMaxCbm,
       items,
       from: fromInfo,
       to: toInfo,
@@ -222,6 +228,7 @@ export async function updateSmallMoveDetailsAction(formData: FormData) {
       movingDate: md || null,
       packingService: opt.packingService,
       airconCount: opt.airconCount,
+      bufferRate: opt.bufferRate / 100,
       laborCostPerPerson: labor,
       syncedMap,
     })
@@ -279,6 +286,7 @@ export async function createPhoneSmallMoveAction(formData: FormData) {
   }
 
   const syncedMap = await getSyncedSmallItemMap()
+  const tierMaxCbm = await getSmallMoveTierMaxCbm()
   const stdRows = await prisma.standardItem.findMany({ select: { id: true, name: true, spec: true, defaultCbm: true, defaultInnerCbm: true } })
   const stdByKey = new Map(stdRows.map((s) => [`${s.name}__${s.spec}`, s]))
 
@@ -311,6 +319,7 @@ export async function createPhoneSmallMoveAction(formData: FormData) {
     packingService: Boolean(p.options?.packingService),
     airconCount: 0,
     startTime: isValidStartTime(p.startTime) ? p.startTime : '',
+    bufferRate: Math.max(0, Math.min(50, Number(p.bufferRate ?? 0) || 0)),
   }
 
   let distanceKm = 20
@@ -335,6 +344,7 @@ export async function createPhoneSmallMoveAction(formData: FormData) {
   }
 
   const q = calculateSmallMoveQuote({
+      tierMaxCbm,
     items,
     from: fromInfo,
     to: toInfo,
@@ -342,6 +352,7 @@ export async function createPhoneSmallMoveAction(formData: FormData) {
     movingDate: md || null,
     packingService: options.packingService,
     airconCount: 0,
+    bufferRate: Number(options.bufferRate) / 100,
     laborCostPerPerson: labor,
     syncedMap,
   })
@@ -393,6 +404,28 @@ export async function createPhoneSmallMoveAction(formData: FormData) {
 }
 
 const VALID_CATS = Object.keys(SMALL_CATEGORY_LABEL) as SmallCategory[]
+
+// 원가 시뮬레이터(원가 기반 산출 금액)를 소형이사 접수에 저장한다. (확정 금액은 변경하지 않음)
+export async function saveSmallMoveCostAction(id: string, price: number) {
+  const session = await requireAdmin()
+  const cur = await prisma.smallMoveRequest.findUnique({ where: { id } })
+  if (!cur || cur.purgedAt) throw new Error('저장할 수 없는 접수입니다.')
+  const safePrice = Math.max(0, Math.min(100000000, Math.round(Number(price) || 0)))
+  let opt: Record<string, any> = {}
+  try {
+    opt = JSON.parse(cur.options || '{}')
+  } catch {
+    opt = {}
+  }
+  opt.costBased = {
+    price: safePrice,
+    at: new Date().toISOString(),
+    by: String((session as any).name || (session as any).loginId || '관리자'),
+  }
+  await prisma.smallMoveRequest.update({ where: { id }, data: { options: JSON.stringify(opt) } })
+  revalidatePath(`/small-moves/${id}`)
+  return { ok: true, price: safePrice }
+}
 
 // 소형이사 고객용 카탈로그(가전/가구 등 표시 물품) 저장
 export async function saveSmallCatalogAction(formData: FormData) {

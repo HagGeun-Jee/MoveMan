@@ -7,14 +7,14 @@ export default function SmallMoveLanding() {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/logo-full.jpg" alt="이사브로스" className="h-28 w-auto object-contain mx-auto" />
         <h1 className="text-2xl font-black leading-tight">
-          원룸·투룸 이사
+          소형·가정·사무실 이사
           <br />
-          3분이면 예상 견적 확인
+          맞춤 견적 간편 접수
         </h1>
         <p className="text-sm text-slate-600">
-          물품만 체크하고 사진을 올려 주세요.
+          소형이사는 물품 체크로 비대면 즉시 견적을,
           <br />
-          예상 견적을 바로 보여드리고, 사진 확인 후 확정 견적을 문자로 보내드립니다.
+          가정·사무실이사는 방문견적 일정으로 바로 접수해 드립니다.
         </p>
       </div>
 

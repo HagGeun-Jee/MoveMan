@@ -26,6 +26,7 @@ import {
 import { ChangePasswordModal } from './ChangePasswordModal'
 import { APP_RELEASE_INFO } from '@/lib/appRelease'
 import { AppDownloadButton } from './AppDownloadButton'
+import { AdminNotificationBell } from './AdminNotificationBell'
 import {
   evaluateMenuAccess,
   type MenuPermissionRecord,
@@ -211,6 +212,7 @@ export function Sidebar({
         </div>
 
         <div className="flex items-center gap-2">
+          <AdminNotificationBell align="right" enableToast />
           <span className="text-xs text-gray-600 font-medium hidden sm:inline">
             {sessionName} {titleSuffix}{' '}
             <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 border border-gray-200 ml-1">
@@ -440,18 +442,21 @@ export function Sidebar({
             </div>
           ) : (
             <div className="flex flex-col items-center w-full">
-              <div className="flex items-center gap-2">
-                <img src="/logo-symbol.jpg" alt="이사브로스" className="h-10 w-auto rounded-lg object-contain" />
-                <span className="text-base font-black text-blue-800 tracking-tight">이사브로스</span>
-                <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md ${
-                  installedAppVersion 
-                    ? (isUpToDate 
-                        ? 'text-emerald-700 bg-emerald-50 border border-emerald-200' 
-                        : 'text-amber-800 bg-amber-50 border border-amber-300')
-                    : 'text-blue-700 bg-blue-50 border border-blue-200'
-                }`}>
-                  {installedAppVersion ? `앱 ${installedAppVersion}` : `웹 ${APP_RELEASE_INFO.version}`}
-                </span>
+              <div className="flex items-center justify-between w-full gap-1">
+                <div className="flex items-center gap-2">
+                  <img src="/logo-symbol.jpg" alt="이사브로스" className="h-10 w-auto rounded-lg object-contain" />
+                  <span className="text-base font-black text-blue-800 tracking-tight">이사브로스</span>
+                  <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md ${
+                    installedAppVersion 
+                      ? (isUpToDate 
+                          ? 'text-emerald-700 bg-emerald-50 border border-emerald-200' 
+                          : 'text-amber-800 bg-amber-50 border border-amber-300')
+                      : 'text-blue-700 bg-blue-50 border border-blue-200'
+                  }`}>
+                    {installedAppVersion ? `앱 ${installedAppVersion}` : `웹 ${APP_RELEASE_INFO.version}`}
+                  </span>
+                </div>
+                <AdminNotificationBell align="left" />
               </div>
               <p className="text-xs text-gray-500 mt-1.5 font-medium whitespace-nowrap overflow-hidden">이사견적 관리 시스템</p>
             </div>

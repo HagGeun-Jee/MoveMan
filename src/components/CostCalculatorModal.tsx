@@ -83,6 +83,7 @@ interface CostCalculatorModalProps {
   toLadderCost?: number
   waypointCount?: number // 경유 품목 수
   costStandards?: CostStandardData
+  excludeDriverAllowance?: boolean // true면 운전자 수당 기본 0명(틀만 유지, 필요 시 직접 입력)
 }
 
 function FormattedModalNumberInput({
@@ -166,7 +167,8 @@ export function CostCalculatorModal({
   fromLadderCost = 0,
   toLadderCost = 0,
   waypointCount = 0,
-  costStandards
+  costStandards,
+  excludeDriverAllowance = false
 }: CostCalculatorModalProps) {
   // 대당 왕복 톨비 (전달된 왕복 톨비 우선, 없으면 편도 x 2)
   const perTruckRoundToll = initialRoundTollFare !== undefined && initialRoundTollFare > 0 
@@ -338,7 +340,7 @@ export function CostCalculatorModal({
         unitTons = [5, 2.5]
       } else if (explicitTon >= 5.8 || name.includes('6톤')) {
         unitTons = [5, 1]
-      } else if (explicitTon >= 4.5 || name.includes('5톤')) {
+      } else if (explicitTon >= 4.5 || (name.includes('5톤') && !name.includes('2.5톤') && !name.includes('7.5톤'))) {
         unitTons = [5]
       } else if (explicitTon >= 2.0 || name.includes('2.5톤')) {
         unitTons = [2.5]
@@ -497,7 +499,7 @@ export function CostCalculatorModal({
   const [womenRate, setWomenRate] = useState<number>(womenUnitPrice || standards.femaleLaborCost || 170000)
   
   // 운전자 추가 수당 (자사운행 차량대수 x [기본수당 20,000 + 초과50km당 10,000])
-  const [driverCount, setDriverCount] = useState<number>(vehicleStats.ownCount)
+  const [driverCount, setDriverCount] = useState<number>(excludeDriverAllowance ? 0 : vehicleStats.ownCount)
   const [driverBaseRate, setDriverBaseRate] = useState<number>(standards.driverAllowance || 20000)
   const [driverDistanceSteps, setDriverDistanceSteps] = useState<number>(defaultDriverDistanceSteps)
   const [driverStepRate, setDriverStepRate] = useState<number>(driverStepAllowance)
@@ -712,7 +714,7 @@ export function CostCalculatorModal({
     const totalTon = c5 * 5 + c25 * 2.5 + c1 * 1
 
     // 1) 자사 운전자 수 갱신
-    setDriverCount(ownCnt)
+    setDriverCount(excludeDriverAllowance ? 0 : ownCnt)
     if (driverBaseRate === 0) {
       setDriverBaseRate(standards.driverAllowance || 20000)
     }
@@ -842,7 +844,7 @@ export function CostCalculatorModal({
     const initDriverExtra = Math.max(0, distanceKm - driverBaseDistance)
     const initDriverSteps = initDriverExtra > 0 ? Math.ceil(initDriverExtra / driverStepDistance) : 0
 
-    setDriverCount(ownCnt)
+    setDriverCount(excludeDriverAllowance ? 0 : ownCnt)
     setDriverBaseRate(standards.driverAllowance || 20000)
     setDriverDistanceSteps(initDriverSteps)
     setDriverStepRate(driverStepAllowance)
@@ -1358,6 +1360,11 @@ export function CostCalculatorModal({
                   <div className="flex items-center justify-between font-bold text-gray-800">
                     <span className="flex items-center gap-1 flex-wrap">
                       운전자 추가 수당
+                       {excludeDriverAllowance && (
+                         <span className="text-[10px] bg-gray-200 text-gray-700 px-1.5 py-0.2 rounded font-bold">
+                           소형이사 제외(0명)
+                         </span>
+                       )}
                       {driverDistanceSteps > 0 && (
                         <span className="text-[10px] bg-indigo-100 text-indigo-800 px-1.5 py-0.2 rounded font-bold">
                           +{driverDistanceSteps}구간
