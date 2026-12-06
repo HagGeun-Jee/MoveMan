@@ -2,12 +2,18 @@ package com.meman.moveman;
 
 import android.content.Context;
 import android.content.Intent;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
+import android.speech.tts.TextToSpeech;
 import android.view.KeyEvent;
+import java.util.Locale;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -17,6 +23,10 @@ import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private TextToSpeech tts;
+    private boolean ttsReady = false;
+    private String pendingSpeech = null;
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         // 삼성 키보드 및 한글 입력 시 ACTION_MULTIPLE이 발생했을 때
@@ -27,6 +37,28 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        // 한국어 네이티브 TTS 초기화
+        tts = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
+            @Override
+            public void onInit(int status) {
+                if (status == TextToSpeech.SUCCESS && tts != null) {
+                    int res = tts.setLanguage(Locale.KOREAN);
+                    ttsReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED);
+                    if (!ttsReady) {
+                        tts.setLanguage(Locale.getDefault());
+                        ttsReady = true;
+                    }
+                    tts.setSpeechRate(1.0f);
+                    tts.setPitch(1.0f);
+                    if (pendingSpeech != null && !pendingSpeech.isEmpty()) {
+                        String text = pendingSpeech;
+                        pendingSpeech = null;
+                        speakNative(text);
+                    }
+                }
+            }
+        });
 
         final WebView webView = getBridge().getWebView();
         if (webView != null) {
@@ -56,6 +88,9 @@ public class MainActivity extends BridgeActivity {
 
             // 3. Android 네이티브 앱 종료 인터페이스 등록
             webView.addJavascriptInterface(new AppInterface(this), "AndroidApp");
+
+            // 4. Android 네이티브 알림음 & TTS 음성 안내 인터페이스 등록
+            webView.addJavascriptInterface(new NotifyInterface(this), "AndroidNotify");
 
             // 4. Android 하드웨어/제스처 뒤로가기 버튼 처리
             getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -115,6 +150,77 @@ public class MainActivity extends BridgeActivity {
                 "})();",
                 null
             );
+        }
+    }
+
+    public void playChimeNative() {
+        try {
+            Uri alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            if (alarmUri == null) {
+                alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+            }
+            if (alarmUri != null) {
+                Ringtone ringtone = RingtoneManager.getRingtone(getApplicationContext(), alarmUri);
+                if (ringtone != null) {
+                    ringtone.play();
+                }
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    public void speakNative(String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        if (tts != null && ttsReady) {
+            try {
+                tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "meman_notify_" + System.currentTimeMillis());
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        } else {
+            pendingSpeech = text;
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        if (tts != null) {
+            try {
+                tts.stop();
+                tts.shutdown();
+            } catch (Exception e) {}
+        }
+        super.onDestroy();
+    }
+
+    public static class NotifyInterface {
+        private final MainActivity activity;
+        private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+        public NotifyInterface(MainActivity activity) {
+            this.activity = activity;
+        }
+
+        @JavascriptInterface
+        public void notify(final boolean playChime, final String voiceText) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (playChime) {
+                        activity.playChimeNative();
+                    }
+                    if (voiceText != null && !voiceText.trim().isEmpty()) {
+                        long delayMs = playChime ? 550L : 0L;
+                        mainHandler.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                activity.speakNative(voiceText);
+                            }
+                        }, delayMs);
+                    }
+                }
+            });
         }
     }
 

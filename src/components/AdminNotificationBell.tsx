@@ -84,29 +84,55 @@ function speakNotificationVoice(text: string) {
   try {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
     const synth = window.speechSynthesis
-    synth.cancel()
-    const utter = new SpeechSynthesisUtterance(text)
-    utter.lang = 'ko-KR'
-    utter.rate = 1.0
-    utter.pitch = 1.0
-    utter.volume = 1.0
-    const voices = synth.getVoices()
-    const koVoice = voices.find((v) => v.lang.toLowerCase().startsWith('ko'))
-    if (koVoice) utter.voice = koVoice
-    synth.speak(utter)
+    const doSpeak = () => {
+      const utter = new SpeechSynthesisUtterance(text)
+      utter.lang = 'ko-KR'
+      utter.rate = 1.0
+      utter.pitch = 1.0
+      utter.volume = 1.0
+      const voices = synth.getVoices()
+      const koVoice = voices.find((v) => v.lang.toLowerCase().startsWith('ko'))
+      if (koVoice) utter.voice = koVoice
+      synth.speak(utter)
+    }
+    if (synth.speaking || synth.pending) {
+      synth.cancel()
+      setTimeout(doSpeak, 60)
+    } else {
+      doSpeak()
+    }
   } catch {
     // TTS 미지원 환경에서는 조용히 무시
   }
 }
 
-function playAlertWithVoice(voiceText?: string, withSound = true, withVoice = true) {
+function getAndroidNotify(): { notify?: (playChime: boolean, voiceText: string) => void } | null {
+  if (typeof window === 'undefined') return null
+  return (window as unknown as { AndroidNotify?: { notify?: (playChime: boolean, voiceText: string) => void } }).AndroidNotify || null
+}
+
+function playAlertWithVoice(voiceText?: string, withSound = true, withVoice = true, fromUserGesture = false) {
+  const androidNotify = getAndroidNotify()
+  if (androidNotify && typeof androidNotify.notify === 'function') {
+    try {
+      androidNotify.notify(withSound, withVoice && voiceText ? voiceText : '')
+      return
+    } catch {
+      // 브릿지 호출 실패 시 웹 오디오 fallback
+    }
+  }
+
   if (withSound) {
     playNotificationChime()
   }
   if (withVoice && voiceText) {
-    setTimeout(() => {
+    if (fromUserGesture) {
       speakNotificationVoice(voiceText)
-    }, withSound ? 450 : 0)
+    } else {
+      setTimeout(() => {
+        speakNotificationVoice(voiceText)
+      }, withSound ? 450 : 0)
+    }
   }
 }
 
@@ -459,7 +485,7 @@ export function AdminNotificationBell({
               <button
                 type="button"
                 onClick={() =>
-                  playAlertWithVoice('견적 요청이 들어왔습니다.', true, true)
+                  playAlertWithVoice('견적 요청이 들어왔습니다.', true, true, true)
                 }
                 className="px-2 py-0.5 rounded border border-gray-300 bg-white hover:bg-gray-50 text-[10px] font-bold text-gray-700"
               >
