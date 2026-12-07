@@ -527,8 +527,8 @@ export function AdminNotificationBell({
 
         {open && (
           <div
-            className={`absolute top-full mt-2 w-80 sm:w-96 bg-white rounded-2xl border border-gray-200 shadow-xl z-50 overflow-hidden ${
-              align === 'left' ? 'left-0' : 'right-0'
+            className={`fixed left-3 right-3 top-14 w-auto sm:absolute sm:top-full sm:mt-2 sm:w-96 bg-white rounded-2xl border border-gray-200 shadow-xl z-50 overflow-hidden ${
+              align === 'left' ? 'sm:left-0 sm:right-auto' : 'sm:right-0 sm:left-auto'
             }`}
           >
             <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2 bg-slate-50">
