@@ -1,11 +1,12 @@
 'use client'
 
-import React, { forwardRef } from 'react'
+import React, { forwardRef, useEffect, useState } from 'react'
 import DatePicker from 'react-datepicker'
 import "react-datepicker/dist/react-datepicker.css"
 import { ko } from 'date-fns/locale'
 import KoreanLunarCalendar from 'korean-lunar-calendar'
-import { Star, Calendar, X } from 'lucide-react'
+import { Calendar, X } from 'lucide-react'
+import { getCachedWeatherDays, loadWeatherDays, toLocalYmd, type WeatherDay } from '@/lib/weatherClient'
 
 interface CustomDatePickerProps {
   selected?: Date | null
@@ -58,13 +59,45 @@ export function CustomDatePicker({
   isClearable = false,
   dateFormat = "yyyy-MM-dd"
 }: CustomDatePickerProps) {
-  
+  const [weatherDays, setWeatherDays] = useState<Record<string, WeatherDay>>(() => getCachedWeatherDays())
+
+  useEffect(() => {
+    let alive = true
+    loadWeatherDays().then((days) => {
+      if (alive && Object.keys(days).length > 0) {
+        setWeatherDays(days)
+      }
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
+
   const getDayClassName = (date: Date) => {
     const korCal = new KoreanLunarCalendar()
     korCal.setSolarDate(date.getFullYear(), date.getMonth() + 1, date.getDate())
     const korLunar = korCal.getLunarCalendar()
     const isSonEobNeunNal = korLunar.day % 10 === 9 || korLunar.day % 10 === 0
     return isSonEobNeunNal ? 'son-eob-neun-nal' : ''
+  }
+
+  const renderDayContents = (dayOfMonth: number, date?: Date) => {
+    if (!date) return dayOfMonth
+    const key = toLocalYmd(date)
+    const w = weatherDays[key]
+    return (
+      <div
+        className="flex flex-col items-center justify-center leading-tight py-0.5"
+        title={w ? `${w.label} (${w.minTemp}°~${w.maxTemp}°, 강수확률 ${w.pop}%)` : undefined}
+      >
+        <span>{dayOfMonth}</span>
+        {w && (
+          <span className="text-[9px] font-medium opacity-90 whitespace-nowrap">
+            {w.icon}{w.maxTemp}°
+          </span>
+        )}
+      </div>
+    )
   }
 
   return (
@@ -78,6 +111,12 @@ export function CustomDatePicker({
         timeIntervals={timeIntervals}
         timeCaption="시간"
         dayClassName={getDayClassName}
+        renderDayContents={renderDayContents}
+        onCalendarOpen={() => {
+          loadWeatherDays().then((days) => {
+            if (Object.keys(days).length > 0) setWeatherDays(days)
+          })
+        }}
         name={name}
         customInput={
           <CustomInput
@@ -111,6 +150,16 @@ export function CustomDatePicker({
           border: 1px solid #cbd5e1 !important;
           border-radius: 0.75rem !important;
           overflow: hidden !important;
+        }
+        .react-datepicker__day-name,
+        .react-datepicker__day {
+          width: 2.5rem !important;
+        }
+        .react-datepicker__day {
+          min-height: 2.5rem !important;
+          display: inline-flex !important;
+          align-items: center !important;
+          justify-content: center !important;
         }
         .son-eob-neun-nal {
           background-color: #fef08a !important;

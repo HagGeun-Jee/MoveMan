@@ -3,31 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import KoreanLunarCalendar from 'korean-lunar-calendar'
 import { CalendarDays, ChevronLeft, ChevronRight, Star, X } from 'lucide-react'
-
-interface WeatherDay {
-  icon: string
-  label: string
-  maxTemp: number
-  minTemp: number
-  pop: number
-}
-
-let cachedWeatherDays: Record<string, WeatherDay> | null = null
-let pendingWeatherPromise: Promise<Record<string, WeatherDay>> | null = null
-
-function loadWeatherDays(): Promise<Record<string, WeatherDay>> {
-  if (cachedWeatherDays) return Promise.resolve(cachedWeatherDays)
-  if (!pendingWeatherPromise) {
-    pendingWeatherPromise = fetch('/api/public/weather')
-      .then((r) => (r.ok ? r.json() : { days: {} }))
-      .then((json) => {
-        cachedWeatherDays = (json?.days && typeof json.days === 'object') ? json.days : {}
-        return cachedWeatherDays!
-      })
-      .catch(() => ({}))
-  }
-  return pendingWeatherPromise
-}
+import { getCachedWeatherDays, loadWeatherDays, type WeatherDay } from '@/lib/weatherClient'
 
 // 손없는 날: 음력 끝자리가 9 또는 0인 날 (한국천문연구원 음력 기준, 일정 캘린더와 동일 기준)
 export function isSonEobNeunNal(y: number, m: number, d: number): boolean {
@@ -65,7 +41,7 @@ export function MoveDatePicker({
   allowClear?: boolean
 }) {
   const [open, setOpen] = useState(false)
-  const [weatherDays, setWeatherDays] = useState<Record<string, WeatherDay>>(cachedWeatherDays || {})
+  const [weatherDays, setWeatherDays] = useState<Record<string, WeatherDay>>(() => getCachedWeatherDays())
   const today = new Date()
   const base = isYmd(value) ? value : ymd(today.getFullYear(), today.getMonth() + 1, today.getDate())
   const [viewY, setViewY] = useState(Number(base.slice(0, 4)))
@@ -74,12 +50,12 @@ export function MoveDatePicker({
   useEffect(() => {
     let alive = true
     loadWeatherDays().then((days) => {
-      if (alive) setWeatherDays(days)
+      if (alive && Object.keys(days).length > 0) setWeatherDays(days)
     })
     return () => {
       alive = false
     }
-  }, [])
+  }, [open])
 
   const cells = useMemo(() => {
     const first = new Date(viewY, viewM - 1, 1).getDay()
