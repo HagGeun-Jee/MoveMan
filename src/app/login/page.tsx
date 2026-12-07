@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState } from 'react'
+import Link from 'next/link'
 import { login } from '@/app/actions/auth'
 import { APP_RELEASE_INFO } from '@/lib/appRelease'
 import { AppDownloadButton } from '@/components/AppDownloadButton'
@@ -169,6 +170,15 @@ export default function LoginPage() {
             {isPending ? '로그인 중...' : '로그인'}
           </button>
         </form>
+
+        <div className="mt-3">
+          <Link
+            href="/s"
+            className="flex items-center justify-center w-full rounded-lg border-2 border-emerald-600 bg-emerald-50 text-emerald-800 py-2.5 text-sm font-bold hover:bg-emerald-100 transition-colors"
+          >
+            무료 이사견적 받아보기
+          </Link>
+        </div>
 
         {/* 모바일 앱 다운로드 배너 */}
         <div className="mt-8 pt-6 border-t border-gray-100 text-center">
