@@ -1,8 +1,33 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import KoreanLunarCalendar from 'korean-lunar-calendar'
 import { CalendarDays, ChevronLeft, ChevronRight, Star, X } from 'lucide-react'
+
+interface WeatherDay {
+  icon: string
+  label: string
+  maxTemp: number
+  minTemp: number
+  pop: number
+}
+
+let cachedWeatherDays: Record<string, WeatherDay> | null = null
+let pendingWeatherPromise: Promise<Record<string, WeatherDay>> | null = null
+
+function loadWeatherDays(): Promise<Record<string, WeatherDay>> {
+  if (cachedWeatherDays) return Promise.resolve(cachedWeatherDays)
+  if (!pendingWeatherPromise) {
+    pendingWeatherPromise = fetch('/api/public/weather')
+      .then((r) => (r.ok ? r.json() : { days: {} }))
+      .then((json) => {
+        cachedWeatherDays = (json?.days && typeof json.days === 'object') ? json.days : {}
+        return cachedWeatherDays!
+      })
+      .catch(() => ({}))
+  }
+  return pendingWeatherPromise
+}
 
 // 손없는 날: 음력 끝자리가 9 또는 0인 날 (한국천문연구원 음력 기준, 일정 캘린더와 동일 기준)
 export function isSonEobNeunNal(y: number, m: number, d: number): boolean {
@@ -40,10 +65,21 @@ export function MoveDatePicker({
   allowClear?: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const [weatherDays, setWeatherDays] = useState<Record<string, WeatherDay>>(cachedWeatherDays || {})
   const today = new Date()
   const base = isYmd(value) ? value : ymd(today.getFullYear(), today.getMonth() + 1, today.getDate())
   const [viewY, setViewY] = useState(Number(base.slice(0, 4)))
   const [viewM, setViewM] = useState(Number(base.slice(5, 7)))
+
+  useEffect(() => {
+    let alive = true
+    loadWeatherDays().then((days) => {
+      if (alive) setWeatherDays(days)
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const cells = useMemo(() => {
     const first = new Date(viewY, viewM - 1, 1).getDay()
@@ -72,6 +108,7 @@ export function MoveDatePicker({
   const selectedSon = isYmd(value)
     ? isSonEobNeunNal(Number(value.slice(0, 4)), Number(value.slice(5, 7)), Number(value.slice(8, 10)))
     : false
+  const selectedWeather = isYmd(value) ? weatherDays[value] : undefined
 
   return (
     <>
@@ -85,10 +122,17 @@ export function MoveDatePicker({
       >
         <span className={isYmd(value) ? 'font-bold text-slate-900' : 'text-slate-400'}>
           {isYmd(value) ? (
-            <>
-              {value} ({weekdayOf(value)})
-              {selectedSon && <span className="ml-1.5 text-yellow-700 text-xs">⭐ 손없는 날</span>}
-            </>
+            <span className="inline-flex items-center flex-wrap gap-1.5">
+              <span>
+                {value} ({weekdayOf(value)})
+              </span>
+              {selectedSon && <span className="text-yellow-700 text-xs">⭐ 손없는 날</span>}
+              {selectedWeather && (
+                <span className="text-xs font-semibold text-sky-700 bg-sky-50 border border-sky-200 px-1.5 py-0.5 rounded-md">
+                  {selectedWeather.icon} {selectedWeather.label} {selectedWeather.minTemp}°/{selectedWeather.maxTemp}°
+                </span>
+              )}
+            </span>
           ) : (
             '날짜를 선택해 주세요'
           )}
@@ -146,6 +190,12 @@ export function MoveDatePicker({
                 const isSon = isSonEobNeunNal(viewY, viewM, d)
                 const isPast = minDate ? dateStr < minDate : false
                 const isSelected = dateStr === value
+                const weather = !isPast ? weatherDays[dateStr] : undefined
+                const titleParts = []
+                if (isSon) titleParts.push('손없는 날')
+                if (weather) {
+                  titleParts.push(`${weather.label} (${weather.minTemp}°~${weather.maxTemp}°, 강수확률 ${weather.pop}%)`)
+                }
                 return (
                   <button
                     key={dateStr}
@@ -155,8 +205,8 @@ export function MoveDatePicker({
                       onChange(dateStr)
                       setOpen(false)
                     }}
-                    title={isSon ? '손없는 날' : undefined}
-                    className={`relative h-11 rounded-xl text-sm font-bold flex flex-col items-center justify-center transition-colors ${isSelected
+                    title={titleParts.length > 0 ? titleParts.join(' · ') : undefined}
+                    className={`relative h-14 rounded-xl text-sm font-bold flex flex-col items-center justify-center gap-0.5 transition-colors ${isSelected
                       ? 'bg-blue-600 text-white'
                       : isPast
                         ? 'text-gray-300 cursor-not-allowed'
@@ -169,12 +219,23 @@ export function MoveDatePicker({
                               : 'text-gray-800 hover:bg-gray-100'
                       }`}
                   >
-                    <span className="leading-none">{d}</span>
-                    {isSon && !isPast && (
-                      <Star
-                        size={10}
-                        className={`absolute bottom-1 ${isSelected ? 'text-yellow-300 fill-yellow-300' : 'text-yellow-500 fill-yellow-500'}`}
-                      />
+                    <span className="leading-none inline-flex items-center gap-0.5">
+                      <span>{d}</span>
+                      {isSon && !isPast && (
+                        <Star
+                          size={9}
+                          className={isSelected ? 'text-yellow-300 fill-yellow-300' : 'text-yellow-500 fill-yellow-500'}
+                        />
+                      )}
+                    </span>
+                    {weather && (
+                      <span
+                        className={`text-[10px] leading-none font-medium ${
+                          isSelected ? 'text-blue-100' : 'text-slate-500'
+                        }`}
+                      >
+                        {weather.icon} {weather.maxTemp}°
+                      </span>
                     )}
                   </button>
                 )
@@ -182,9 +243,15 @@ export function MoveDatePicker({
             </div>
 
             <div className="flex items-center justify-between gap-2 px-4 py-3 border-t border-gray-200 text-xs text-gray-600">
-              <span className="inline-flex items-center gap-1">
-                <Star size={12} className="text-yellow-500 fill-yellow-500" /> 손없는 날 (이사 수요가 많아 요금 할증될 수 있어요~)
-              </span>
+              <div className="space-y-0.5">
+                <div className="inline-flex items-center gap-1">
+                  <Star size={12} className="text-yellow-500 fill-yellow-500 shrink-0" />
+                  <span>손없는 날 (이사 수요가 많아 요금 할증될 수 있어요~)</span>
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  ☀️ 오늘부터 16일간 날씨 예보 표시 (서울 기준)
+                </div>
+              </div>
               {allowClear && (
                 <button
                   type="button"
