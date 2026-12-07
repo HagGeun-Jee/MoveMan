@@ -114,9 +114,58 @@ function speakNotificationVoice(text: string) {
   }
 }
 
-function getAndroidNotify(): { notify?: (playChime: boolean, voiceText: string) => void } | null {
+interface AndroidNotifyBridge {
+  notify?: (playChime: boolean, voiceText: string) => void
+  showNotification?: (
+    title: string,
+    body: string,
+    targetUrl: string,
+    playChime: boolean,
+    voiceText: string,
+    itemId: string,
+  ) => void
+  setBackgroundMonitor?: (enabled: boolean, remindMinutes: number) => boolean
+  isBackgroundMonitorEnabled?: () => boolean
+  syncNotificationState?: (latestId: string, remindMinutes: number) => void
+}
+
+function getAndroidNotify(): AndroidNotifyBridge | null {
   if (typeof window === 'undefined') return null
-  return (window as unknown as { AndroidNotify?: { notify?: (playChime: boolean, voiceText: string) => void } }).AndroidNotify || null
+  return (window as unknown as { AndroidNotify?: AndroidNotifyBridge }).AndroidNotify || null
+}
+
+function triggerAlertOrNotification(params: {
+  title: string
+  body: string
+  url: string
+  itemId: string
+  voiceText?: string
+  withSound?: boolean
+  withVoice?: boolean
+  fromUserGesture?: boolean
+}) {
+  const {
+    title,
+    body,
+    url,
+    itemId,
+    voiceText,
+    withSound = true,
+    withVoice = true,
+    fromUserGesture = false,
+  } = params
+  const androidNotify = getAndroidNotify()
+  const finalVoice = withVoice && voiceText ? voiceText : ''
+
+  if (androidNotify && typeof androidNotify.showNotification === 'function') {
+    try {
+      androidNotify.showNotification(title, body, url, withSound, finalVoice, itemId)
+      return
+    } catch {
+      // fallback
+    }
+  }
+  playAlertWithVoice(voiceText, withSound, withVoice, fromUserGesture)
 }
 
 function playAlertWithVoice(voiceText?: string, withSound = true, withVoice = true, fromUserGesture = false) {
@@ -187,6 +236,8 @@ export function AdminNotificationBell({
   const [pushSubscribed, setPushSubscribed] = useState(false)
   const [pushBusy, setPushBusy] = useState(false)
   const [pushMsg, setPushMsg] = useState('')
+  const [isAndroidNative, setIsAndroidNative] = useState(false)
+  const [bgMonitorEnabled, setBgMonitorEnabled] = useState(false)
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [voiceEnabled, setVoiceEnabled] = useState(true)
   const [remindMinutes, setRemindMinutes] = useState(3)
@@ -251,6 +302,7 @@ export function AdminNotificationBell({
         initializedRef.current = true
         lastSeenIdRef.current = latest?.id || null
         lastAlertAtRef.current = Date.now()
+        getAndroidNotify()?.syncNotificationState?.(latest?.id || '', remindMinutesRef.current)
         return
       }
 
@@ -259,11 +311,15 @@ export function AdminNotificationBell({
         if (enableToast && !latest.read) {
           lastAlertAtRef.current = Date.now()
           setToast(latest)
-          playAlertWithVoice(
-            buildVoiceText(latest),
-            soundEnabledRef.current,
-            voiceEnabledRef.current,
-          )
+          triggerAlertOrNotification({
+            title: latest.title,
+            body: latest.body,
+            url: latest.url,
+            itemId: latest.id,
+            voiceText: buildVoiceText(latest),
+            withSound: soundEnabledRef.current,
+            withVoice: voiceEnabledRef.current,
+          })
           setTimeout(() => {
             setToast((cur) => (cur?.id === latest.id ? null : cur))
           }, 12000)
@@ -274,9 +330,17 @@ export function AdminNotificationBell({
     }
   }, [enableToast])
 
-  // Web Push 지원 및 현재 구독 상태 확인
+  // Web Push 지원 및 안드로이드 네이티브 백그라운드 상태 확인
   useEffect(() => {
     if (typeof window === 'undefined') return
+    const androidNotify = getAndroidNotify()
+    if (androidNotify && typeof androidNotify.setBackgroundMonitor === 'function') {
+      setIsAndroidNative(true)
+      try {
+        setBgMonitorEnabled(Boolean(androidNotify.isBackgroundMonitorEnabled?.()))
+      } catch {}
+    }
+
     const supported =
       'serviceWorker' in navigator &&
       'PushManager' in window &&
@@ -330,7 +394,15 @@ export function AdminNotificationBell({
           : `확인하지 않은 견적 요청이 ${recentUnread.length}건 있습니다. 확인해 주세요.`
 
       setToast(target)
-      playAlertWithVoice(voiceMsg, soundEnabledRef.current, voiceEnabledRef.current)
+      triggerAlertOrNotification({
+        title: `[미확인 알림] ${target.title}`,
+        body: target.body,
+        url: target.url,
+        itemId: target.id,
+        voiceText: voiceMsg,
+        withSound: soundEnabledRef.current,
+        withVoice: voiceEnabledRef.current,
+      })
       setTimeout(() => {
         setToast((cur) => (cur?.id === target.id ? null : cur))
       }, 12000)
@@ -540,7 +612,16 @@ export function AdminNotificationBell({
               <button
                 type="button"
                 onClick={() =>
-                  playAlertWithVoice('견적 요청이 들어왔습니다.', true, true, true)
+                  triggerAlertOrNotification({
+                    title: '테스트 견적 알림',
+                    body: '휴대폰 상단 알림과 음성 안내가 정상 동작합니다.',
+                    url: '/',
+                    itemId: '',
+                    voiceText: '견적 요청이 들어왔습니다.',
+                    withSound: true,
+                    withVoice: true,
+                    fromUserGesture: true,
+                  })
                 }
                 className="px-2 py-0.5 rounded border border-gray-300 bg-white hover:bg-gray-50 text-[10px] font-bold text-gray-700"
               >
@@ -558,6 +639,7 @@ export function AdminNotificationBell({
                   setRemindMinutes(val)
                   remindMinutesRef.current = val
                   lastAlertAtRef.current = Date.now()
+                  getAndroidNotify()?.syncNotificationState?.('', val)
                   try {
                     localStorage.setItem(REMIND_PREF_KEY, String(val))
                   } catch {}
@@ -572,32 +654,70 @@ export function AdminNotificationBell({
               </select>
             </div>
 
-            {/* Web Push 구독 토글 바 */}
+            {/* 백그라운드 / Web Push 구독 토글 바 */}
             <div className="px-4 py-2.5 bg-blue-50/70 border-b border-blue-100 flex items-center justify-between gap-2">
-              <div className="text-[11px] text-blue-900 leading-snug">
-                {pushSupported ? (
-                  pushSubscribed ? (
-                    <span className="font-bold text-emerald-700">백그라운드 푸쉬 알림 켜짐</span>
-                  ) : (
-                    <span>창이 닫혀 있어도 새 견적을 푸쉬로 받으세요</span>
-                  )
-                ) : (
-                  <span className="text-gray-600">앱 내 실시간 알림이 활성화되어 있습니다</span>
-                )}
-              </div>
-              {pushSupported && (
-                <button
-                  type="button"
-                  onClick={togglePushSubscription}
-                  disabled={pushBusy}
-                  className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
-                    pushSubscribed
-                      ? 'bg-white border border-gray-300 text-gray-700 hover:bg-gray-50'
-                      : 'bg-blue-600 text-white hover:bg-blue-700'
-                  }`}
-                >
-                  {pushBusy ? '처리중...' : pushSubscribed ? '푸쉬 끄기' : '푸쉬 켜기'}
-                </button>
+              {isAndroidNative ? (
+                <>
+                  <div className="text-[11px] text-blue-900 leading-snug">
+                    {bgMonitorEnabled ? (
+                      <span className="font-bold text-emerald-700">화면 꺼져도 상단 알림·음성 대기 중</span>
+                    ) : (
+                      <span>앱을 닫아도 휴대폰 상단 알림+음성으로 받기</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !bgMonitorEnabled
+                      try {
+                        getAndroidNotify()?.setBackgroundMonitor?.(next, remindMinutesRef.current)
+                        setBgMonitorEnabled(next)
+                        setPushMsg(
+                          next
+                            ? '백그라운드 상단 알림·음성 대기가 켜졌습니다.'
+                            : '백그라운드 알림 대기가 꺼졌습니다.',
+                        )
+                      } catch {
+                        setPushMsg('백그라운드 설정 변경 중 오류가 발생했습니다.')
+                      }
+                    }}
+                    className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                      bgMonitorEnabled
+                        ? 'bg-white border border-gray-300 text-gray-700 hover:bg-gray-50'
+                        : 'bg-blue-600 text-white hover:bg-blue-700'
+                    }`}
+                  >
+                    {bgMonitorEnabled ? '대기 끄기' : '대기 켜기'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="text-[11px] text-blue-900 leading-snug">
+                    {pushSupported ? (
+                      pushSubscribed ? (
+                        <span className="font-bold text-emerald-700">백그라운드 푸쉬 알림 켜짐</span>
+                      ) : (
+                        <span>창이 닫혀 있어도 새 견적을 푸쉬로 받으세요</span>
+                      )
+                    ) : (
+                      <span className="text-gray-600">앱 내 실시간 알림이 활성화되어 있습니다</span>
+                    )}
+                  </div>
+                  {pushSupported && (
+                    <button
+                      type="button"
+                      onClick={togglePushSubscription}
+                      disabled={pushBusy}
+                      className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                        pushSubscribed
+                          ? 'bg-white border border-gray-300 text-gray-700 hover:bg-gray-50'
+                          : 'bg-blue-600 text-white hover:bg-blue-700'
+                      }`}
+                    >
+                      {pushBusy ? '처리중...' : pushSubscribed ? '푸쉬 끄기' : '푸쉬 켜기'}
+                    </button>
+                  )}
+                </>
               )}
             </div>
             {pushMsg && (

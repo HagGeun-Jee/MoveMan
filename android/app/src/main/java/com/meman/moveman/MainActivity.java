@@ -1,10 +1,14 @@
 package com.meman.moveman;
 
+import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.media.Ringtone;
 import android.media.RingtoneManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,6 +17,8 @@ import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
 import android.speech.tts.TextToSpeech;
 import android.view.KeyEvent;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import java.util.Locale;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
@@ -23,9 +29,11 @@ import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private static final int REQ_POST_NOTIFICATIONS = 4001;
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private String pendingSpeech = null;
+    private String pendingNotifyUrl = null;
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
@@ -37,6 +45,12 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        EstimateMonitorService.ensureChannels(this);
+        if (getIntent() != null) {
+            pendingNotifyUrl = getIntent().getStringExtra("notify_url");
+        }
+        startMonitorIfEnabled();
 
         // 한국어 네이티브 TTS 초기화
         tts = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
@@ -153,6 +167,108 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null) {
+            String url = intent.getStringExtra("notify_url");
+            if (url != null && !url.isEmpty()) {
+                navigateToRelativePath(url);
+            }
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        getSharedPreferences(EstimateMonitorService.PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putBoolean(EstimateMonitorService.KEY_IS_FOREGROUND, true)
+                .apply();
+        if (pendingNotifyUrl != null && !pendingNotifyUrl.isEmpty()) {
+            final String target = pendingNotifyUrl;
+            pendingNotifyUrl = null;
+            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    navigateToRelativePath(target);
+                }
+            }, 900L);
+        }
+    }
+
+    @Override
+    public void onPause() {
+        getSharedPreferences(EstimateMonitorService.PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putBoolean(EstimateMonitorService.KEY_IS_FOREGROUND, false)
+                .apply();
+        super.onPause();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_POST_NOTIFICATIONS && hasNotificationPermission()) {
+            startMonitorIfEnabled();
+        }
+    }
+
+    private void navigateToRelativePath(final String relUrl) {
+        if (relUrl == null || relUrl.isEmpty()) return;
+        final WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+        if (webView == null) return;
+        final String safePath = relUrl.startsWith("/") ? relUrl : ("/" + relUrl);
+        webView.post(new Runnable() {
+            @Override
+            public void run() {
+                String js = "window.location.href = " + org.json.JSONObject.quote(safePath) + ";";
+                webView.evaluateJavascript(js, null);
+            }
+        });
+    }
+
+    public boolean hasNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true;
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    public void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission()) {
+            ActivityCompat.requestPermissions(
+                    this,
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQ_POST_NOTIFICATIONS
+            );
+        }
+    }
+
+    public void startMonitorIfEnabled() {
+        SharedPreferences prefs = getSharedPreferences(EstimateMonitorService.PREFS_NAME, MODE_PRIVATE);
+        if (!prefs.getBoolean(EstimateMonitorService.KEY_BG_ENABLED, false)) return;
+        if (!hasNotificationPermission()) return;
+        Intent svc = new Intent(this, EstimateMonitorService.class);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(svc);
+            } else {
+                startService(svc);
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    public void stopMonitorService() {
+        try {
+            stopService(new Intent(this, EstimateMonitorService.class));
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
     public void playChimeNative() {
         try {
             Uri alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
@@ -221,6 +337,90 @@ public class MainActivity extends BridgeActivity {
                     }
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void showNotification(
+                final String title,
+                final String body,
+                final String targetUrl,
+                final boolean playChime,
+                final String voiceText,
+                final String itemId
+        ) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (itemId != null && !itemId.isEmpty()) {
+                        activity.getSharedPreferences(EstimateMonitorService.PREFS_NAME, MODE_PRIVATE)
+                                .edit()
+                                .putString(EstimateMonitorService.KEY_LAST_NOTIFIED_ID, itemId)
+                                .putLong(EstimateMonitorService.KEY_LAST_ALERT_AT, System.currentTimeMillis())
+                                .apply();
+                    }
+                    int notifId = (itemId != null && !itemId.isEmpty())
+                            ? Math.abs(itemId.hashCode())
+                            : (int) (System.currentTimeMillis() & 0xffff);
+                    EstimateMonitorService.showEstimateNotification(
+                            activity.getApplicationContext(),
+                            title,
+                            body,
+                            targetUrl,
+                            notifId
+                    );
+                    if (playChime) {
+                        activity.playChimeNative();
+                    }
+                    if (voiceText != null && !voiceText.trim().isEmpty()) {
+                        long delayMs = playChime ? 550L : 0L;
+                        mainHandler.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                activity.speakNative(voiceText);
+                            }
+                        }, delayMs);
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean setBackgroundMonitor(final boolean enabled, final int remindMinutes) {
+            SharedPreferences prefs = activity.getSharedPreferences(EstimateMonitorService.PREFS_NAME, MODE_PRIVATE);
+            prefs.edit()
+                    .putBoolean(EstimateMonitorService.KEY_BG_ENABLED, enabled)
+                    .putInt(EstimateMonitorService.KEY_REMIND_MINUTES, Math.max(0, remindMinutes))
+                    .apply();
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (enabled) {
+                        if (!activity.hasNotificationPermission()) {
+                            activity.requestNotificationPermissionIfNeeded();
+                        }
+                        activity.startMonitorIfEnabled();
+                    } else {
+                        activity.stopMonitorService();
+                    }
+                }
+            });
+            return enabled;
+        }
+
+        @JavascriptInterface
+        public boolean isBackgroundMonitorEnabled() {
+            SharedPreferences prefs = activity.getSharedPreferences(EstimateMonitorService.PREFS_NAME, MODE_PRIVATE);
+            return prefs.getBoolean(EstimateMonitorService.KEY_BG_ENABLED, false);
+        }
+
+        @JavascriptInterface
+        public void syncNotificationState(final String latestId, final int remindMinutes) {
+            SharedPreferences.Editor ed = activity.getSharedPreferences(EstimateMonitorService.PREFS_NAME, MODE_PRIVATE).edit();
+            if (latestId != null && !latestId.isEmpty()) {
+                ed.putString(EstimateMonitorService.KEY_LAST_NOTIFIED_ID, latestId);
+            }
+            ed.putInt(EstimateMonitorService.KEY_REMIND_MINUTES, Math.max(0, remindMinutes));
+            ed.apply();
         }
     }
 
